@@ -1171,14 +1171,14 @@ func _s_ambience() -> void:
 	await _secs(23.0)
 	_compare_ambience("fog bank", before)
 	w = get_tree().get_first_node_in_group("weather")
-	w.force_storm(1.0, 2.0)
-	await _secs(13.0)
+	w.force_storm(1.0, 6.0)
+	await _secs(14.0)    # 12 s build-up, now in the storm proper
 	var lit: float = sun.light_energy
 	w._lightning()
 	await _secs(0.05)
 	if sun.light_energy < lit + 1.0:
 		_violate("weather", "lightning flash is overwritten on the next frame")
-	await _secs(14.0)
+	await _secs(17.0)
 	_compare_ambience("storm", before)
 	w.force_fog(30.0)
 	await _secs(11.0)

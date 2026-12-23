@@ -409,6 +409,13 @@ var _exp_punch := 0.0
 func _punch_exposure() -> void:
 	_exp_punch = 0.06
 
+# Freed mid-flash (quit or level change on the hit frame) would otherwise leave
+# the shared Environment over-exposed for good.
+func _exit_tree() -> void:
+	var wenv := get_viewport().world_3d.environment
+	if wenv:
+		wenv.tonemap_exposure = 1.0
+
 func _process(delta: float) -> void:
 	if _exp_punch > 0.0:
 		_exp_punch -= delta

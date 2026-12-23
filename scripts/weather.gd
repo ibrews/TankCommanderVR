@@ -36,6 +36,16 @@ var wind_push := Vector3.ZERO   # sampled by the tank
 # ambient — just visibility dropping to near nothing at distance.
 var _fog_len := 45.0
 
+# The level's own lighting, captured before any weather touches it. The sun and
+# Environment are shared, so weather must blend from and return to these.
+var _base_sun := 1.0
+var _base_amb := 1.0
+var _base_fog_begin := 50.0
+var _base_fog_end := 340.0
+var _base_fog_col := Color.WHITE
+var _base_sky_affect := 0.15
+var _flash_t := 0.0
+
 # disaster state
 var disaster := ""            # "", "tornado", "volcano", "hurricane"
 var _dis_t := 0.0
@@ -55,6 +65,13 @@ func _init(t: Terrain, f: FxPool, p: Node3D, e: Environment, s: DirectionalLight
 
 func _ready() -> void:
 	add_to_group("weather")
+	if env and sun:
+		env.fog_sky_affect = _base_sky_affect   # per-level ambience never sets this
+		_base_sun = sun.light_energy
+		_base_amb = env.ambient_light_energy
+		_base_fog_begin = env.fog_depth_begin
+		_base_fog_end = env.fog_depth_end
+		_base_fog_col = env.fog_light_color
 	rain = _make_rain()
 	add_child(rain)
 	rain_p = AudioStreamPlayer.new()
@@ -92,6 +109,8 @@ func _make_rain() -> GPUParticles3D:
 	return p
 
 func force_storm(intensity: float, dur: float) -> void:
+	if state >= SkyState.FOG_BUILDING:
+		_apply_fog(0.0)   # a storm does not drive the fog colour back itself
 	_intensity = intensity
 	_storm_len = dur
 	_forced = true
@@ -105,6 +124,9 @@ func force_fog(dur: float) -> void:
 	_t = 0.0
 
 func _process(delta: float) -> void:
+	if get_parent().is_queued_for_deletion():
+		return   # a level being torn down must not overwrite the next one's sky
+	_flash_t = maxf(0.0, _flash_t - delta)
 	_t += delta
 	match state:
 		SkyState.CLEAR:
@@ -155,6 +177,7 @@ func _process(delta: float) -> void:
 			_apply_gloom((1.0 - clampf(_t / 10.0, 0.0, 1.0)) * 0.6 * _intensity)
 			rain_p.volume_db = move_toward(rain_p.volume_db, -80.0, delta * 8.0)
 			if _t > 10.0:
+				_apply_gloom(0.0)
 				state = SkyState.CLEAR
 				_t = 0.0
 				_forced = false
@@ -186,16 +209,16 @@ func _gusts(delta: float) -> void:
 func _apply_gloom(k: float) -> void:
 	if env == null or sun == null:
 		return
-	var base: float = 0.09 if Game.time_night else Levels.current.get("sun_energy", 1.25)
-	var base_amb := 0.10 if Game.time_night else 0.85
-	sun.light_energy = base * (1.0 - 0.72 * clampf(k, 0.0, 1.0))
-	env.ambient_light_energy = base_amb * (1.0 - 0.45 * clampf(k, 0.0, 1.0))
+	k = clampf(k, 0.0, 1.0)
+	# the lightning flash is applied here: written straight to the sun it was
+	# overwritten by this function on the very next frame
+	sun.light_energy = 3.2 if _flash_t > 0.0 else _base_sun * (1.0 - 0.72 * k)
+	env.ambient_light_energy = _base_amb * (1.0 - 0.45 * k)
 	# Depth-mode fog (2026-07-30): storms pull the fog wall in from the
 	# level's baseline toward a ~90m murk instead of raising exponential
 	# density (env.fog_mode is FOG_MODE_DEPTH now, density is inert).
-	var lk: Dictionary = Levels.current.get("look", {})
-	env.fog_depth_begin = lerpf(lk.get("fog_begin", 50.0), 12.0, clampf(k, 0.0, 1.0))
-	env.fog_depth_end = lerpf(lk.get("fog_end", 340.0), 95.0, clampf(k, 0.0, 1.0))
+	env.fog_depth_begin = lerpf(_base_fog_begin, minf(12.0, _base_fog_begin), k)
+	env.fog_depth_end = lerpf(_base_fog_end, minf(95.0, _base_fog_end), k)
 
 # Reduced-visibility fog bank. Mobile renderer only has Environment's
 # fixed-function fog (fog_enabled/fog_density/fog_light_color/fog_sky_affect)
@@ -210,26 +233,20 @@ func _apply_fog(k: float) -> void:
 	if env == null or sun == null:
 		return
 	k = clampf(k, 0.0, 1.0)
-	var base: float = 0.09 if Game.time_night else Levels.current.get("sun_energy", 1.25)
-	sun.light_energy = lerpf(base, base * 0.55, k)
-	env.ambient_light_energy = lerpf(0.10 if Game.time_night else 0.85, 0.55, k)
+	sun.light_energy = lerpf(_base_sun, _base_sun * 0.55, k)
+	env.ambient_light_energy = lerpf(_base_amb, _base_amb * 0.65, k)
 	# Depth-mode equivalents of the old density 0.0005→0.05 ramp: full fog
 	# weather closes visibility to ~35m (was ~ the same wall via density).
-	var lk: Dictionary = Levels.current.get("look", {})
-	env.fog_depth_begin = lerpf(lk.get("fog_begin", 50.0), 4.0, k)
-	env.fog_depth_end = lerpf(lk.get("fog_end", 340.0), 38.0, k)
-	env.fog_light_color = Color(0.78, 0.72, 0.62).lerp(Color(0.80, 0.81, 0.80), k)
-	env.fog_sky_affect = lerpf(0.15, 0.85, k)
+	env.fog_depth_begin = lerpf(_base_fog_begin, minf(4.0, _base_fog_begin), k)
+	env.fog_depth_end = lerpf(_base_fog_end, minf(38.0, _base_fog_end), k)
+	env.fog_light_color = _base_fog_col.lerp(Color(0.80, 0.81, 0.80), k)
+	env.fog_sky_affect = lerpf(_base_sky_affect, 0.85, k)
 
 func _lightning() -> void:
 	if sun == null:
 		return
-	var orig := sun.light_energy
-	sun.light_energy = 3.2
+	_flash_t = 0.12
 	Sfx.play_ui("thunder1" if Game.rng.randf() > 0.5 else "thunder2", -2.0)
-	get_tree().create_timer(0.12).timeout.connect(func():
-		if sun:
-			sun.light_energy = orig)
 
 # ================================================================ disasters
 func start_disaster(kind: String) -> void:
