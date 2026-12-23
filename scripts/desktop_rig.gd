@@ -54,9 +54,13 @@ func attach_to_vehicle(v: Node3D, show_establishing_shot: bool = false) -> void:
 	camera.current = true
 	if show_establishing_shot:
 		position = ESTABLISHING_SHOT_OFFSET
+		# Hold a weakref: the vehicle can be freed (menu, vehicle swap) before
+		# this fires, and a lambda that captured the node itself then errors.
+		var vehicle_ref: WeakRef = weakref(v)
 		get_tree().create_timer(ESTABLISHING_SHOT_HOLD).timeout.connect(func():
-			if tank == v and is_instance_valid(self):
-				position = v.cockpit["eye_local"]
+			var vehicle: Node3D = vehicle_ref.get_ref()
+			if vehicle != null and tank == vehicle:
+				position = vehicle.cockpit["eye_local"]
 				_apply_camera_mode())
 	else:
 		position = v.cockpit["eye_local"]
