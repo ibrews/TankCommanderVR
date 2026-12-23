@@ -126,16 +126,16 @@ func grav_scale() -> float:
 		_: return 1.0
 
 func speed_scale() -> float:
-	return 0.55 if mutator == "underwater" else 1.0
+	return Tune.v("underwater_speed") if mutator == "underwater" else 1.0
 
 func fall_g() -> float:
 	match mutator:
-		"lowg": return 2.4
+		"lowg": return Tune.v("lowg_gravity")
 		"underwater": return 5.0
 		_: return 26.0
 
 func bounce() -> float:
-	return 0.5 if mutator == "lowg" else 0.05
+	return Tune.v("bounce_restitution") if mutator == "lowg" else 0.05
 
 func paint_color() -> Color:
 	return PAINT_COLORS[rng.randi() % PAINT_COLORS.size()]
@@ -279,8 +279,8 @@ func _process(delta: float) -> void:
 	noise_t = maxf(0.0, noise_t - delta)
 	if alive and state == GState.PLAYING:
 		time_since_damage += delta
-		if time_since_damage > 8.0 and hp < MAX_HP:
-			hp = minf(hp + diff(4.0, 3.0, 2.0) * delta, MAX_HP)
+		if time_since_damage > Tune.v("hp_regen_delay") and hp < MAX_HP:
+			hp = minf(hp + Tune.v("hp_regen_rate") * diff(4.0 / 3.0, 1.0, 2.0 / 3.0) * delta, MAX_HP)
 			hp_changed.emit(hp)
 	# Round countdown ticks only on the authoritative side (host, or solo) —
 	# the client mirrors round_left from NetManager.s_round() to avoid clock

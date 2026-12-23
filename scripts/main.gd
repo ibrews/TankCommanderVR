@@ -1633,7 +1633,9 @@ func _process(delta: float) -> void:
 				if Game.rng.randf() < delta * 3.0 and fx:
 					fx.muzzle_flash(veh.global_position + Vector3(0, 1, 0), 1.2)
 	_perf_t += delta
-	if _perf_t > 2.0:
+	# every line is flushed to the log file, which can cost several ms: often enough
+	# to follow a profiling run (autostart demo), rarely in a real game
+	if _perf_t > (2.0 if _demo else 15.0):
 		_perf_t = 0.0
 		var draws := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
 		var prims := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)

@@ -20,6 +20,7 @@ var gun_pitch := 0.05
 var mg_held := false
 var mg_timer := 0.0
 var rocket_cool := 0.0
+var cannon_cool := 0.0
 var yaw := PI
 var spd := 0.0
 var _bob_t := 0.0
@@ -40,6 +41,7 @@ func _init(t: Terrain, p: Projectiles, f: FxPool) -> void:
 
 func _ready() -> void:
 	_build()
+	MeshKit.add_hull(self, Vector3(2.2, 1.3, 7.2), Vector3(0, 0.6, 0.0))
 	engine_p = Sfx.make_loop_player("jeep_loop", self, -4.0, 10.0)
 	engine_p.pitch_scale = 0.6
 	engine_p.play()
@@ -155,7 +157,7 @@ func _physics_process(delta: float) -> void:
 	var h := terrain.height(gp.x, gp.z)
 	var afloat := h < -0.9
 	# stick fallback: forward = throttle, x = rudder
-	var thr_in := maxf(throttle, 0.0) + maxf(stick_drive.y, 0.0)
+	var thr_in := throttle + stick_drive.y   # below zero backs off a beach
 	# stick_drive.x arrives PRE-NEGATED by xr_rig (tank convention: it sends
 	# -ls.x). `yaw -= rud_in` means positive rud_in turns right, so un-negate
 	# here or stick-right turns the boat left (Alex, live: "left thumbstick
@@ -163,7 +165,7 @@ func _physics_process(delta: float) -> void:
 	var rud_in := clampf(rudder - stick_drive.x, -1.0, 1.0)
 	var max_spd := (Tune.v("boat_speed") if afloat else 4.0) * Game.speed_scale()
 	spd = move_toward(spd, clampf(thr_in, -0.3, 1.0) * max_spd, (5.0 if afloat else 8.0) * delta)
-	yaw -= rud_in * clampf(spd / 6.0, 0.15, 1.0) * 0.9 * delta
+	yaw -= rud_in * clampf(absf(spd) / 6.0, 0.15, 1.0) * 0.9 * (-1.0 if spd < -0.3 else 1.0) * delta
 	var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
 	# tanks refuse deep water; boats refuse... nothing. Beaching just slows.
 	global_position = terrain.clamp_to_arena(global_position + fwd * spd * delta, true)
@@ -199,6 +201,7 @@ func _physics_process(delta: float) -> void:
 			Sfx.play_at("mg", mpos, -8.0)
 			Game.make_noise()
 	rocket_cool = maxf(rocket_cool - delta, 0.0)
+	cannon_cool = maxf(cannon_cool - delta, 0.0)
 
 ## Generic accessor read by net.gd's versus-mode state sync -- same shape as
 ## player_tank.gd's, so net.gd never needs to branch per vehicle type.
@@ -206,8 +209,9 @@ func get_aim_yaw_pitch() -> Vector2:
 	return Vector2(gun_yaw, gun_pitch)
 
 func fire_primary() -> void:
-	if not Game.alive:
+	if cannon_cool > 0.0 or not Game.alive:
 		return
+	cannon_cool = 0.9   # every other gun reloads; this one fired as fast as you could squeeze
 	var mpos := gun_pivot.to_global(Vector3(0, 0.18, -2.0))
 	var dir := -gun_pivot.global_transform.basis.z
 	projectiles.fire(Projectiles.Kind.SHELL, mpos, dir * 85.0 + velocity, [get_rid()], true)

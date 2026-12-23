@@ -60,7 +60,6 @@ const DEFAULTS := {
 	# --- vehicles
 	"heli_lift": 14.0,
 	"heli_speed": 28.0,
-	"runner_speed": 16.0,
 	"plane_speed_max": 62.0,
 	# --- VO
 	"vo_idle_period": 45.0,

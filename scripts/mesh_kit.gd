@@ -179,11 +179,49 @@ static func mat_tex(path: String, vcol := false, rough := 0.92, metal := 0.0) ->
 		_mat_cache[key] = m
 	return _mat_cache[key]
 
+# Bake a small tree of plain MeshInstance3D parts into one vertex-coloured mesh, in
+# `root`'s space: one draw call instead of one per part. For bodies that never bend.
+static func bake(root: Node3D, rough := 0.7) -> ArrayMesh:
+	var st := begin()
+	_bake_into(st, root, Transform3D())
+	return commit(st, mat_vcol(rough))
+
+static func _bake_into(st: SurfaceTool, node: Node, tf: Transform3D) -> void:
+	if node is MeshInstance3D and node.visible and node.mesh:
+		var mat := (node.material_override if node.material_override else node.mesh.surface_get_material(0)) as BaseMaterial3D
+		var has_colors: bool = mat != null and mat.vertex_color_use_as_albedo
+		# material colours are sRGB; vertex colours are used as they are
+		var flat: Color = mat.albedo_color.srgb_to_linear() if mat else Color.WHITE
+		var a: Array = node.mesh.surface_get_arrays(0)
+		var verts: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+		var n_tf := tf.basis.inverse().transposed()     # parts may be squashed
+		var order = a[Mesh.ARRAY_INDEX]
+		for k in (order.size() if order else verts.size()):
+			var i: int = order[k] if order else k
+			st.set_color(a[Mesh.ARRAY_COLOR][i] if has_colors else flat)
+			st.set_normal((n_tf * normals[i]).normalized())
+			st.set_uv(Vector2.ZERO)
+			st.add_vertex(tf * verts[i])
+	for c in node.get_children():
+		if c is Node3D:
+			_bake_into(st, c, tf * c.transform)
+
 static func set_layer_recursive(node: Node, layer_mask: int) -> void:
 	if node is VisualInstance3D:
 		node.layers = layer_mask
 	for c in node.get_children():
 		set_layer_recursive(c, layer_mask)
+
+# Something for enemy fire to hit. Without one, shells and bullets pass straight
+# through a vehicle and only splash can hurt it.
+static func add_hull(body: CollisionObject3D, size: Vector3, center := Vector3.ZERO) -> void:
+	var cs := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	cs.shape = box
+	cs.position = center
+	body.add_child(cs)
 
 # climbable: false for props that shouldn't be scalable (none currently opt
 # out, but the flag keeps the door open). When true the body also gets the

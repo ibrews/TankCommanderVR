@@ -14,6 +14,7 @@ const PATH := "user://events.jsonl"
 const MAX_LINES := 2000   # rotate before this grows unbounded across months of play
 
 func _ready() -> void:
+	_trim()
 	log_event("app_start", {"version": BuildInfo.VERSION, "code": BuildInfo.CODE, "built": BuildInfo.BUILT})
 
 func log_event(kind: String, data: Dictionary = {}) -> void:
@@ -22,23 +23,26 @@ func log_event(kind: String, data: Dictionary = {}) -> void:
 		entry[k] = data[k]
 	_append_line(JSON.stringify(entry))
 
+# Append only: this runs mid-fight (every wave), and rewriting up to 2000 lines
+# each time was a visible hitch waiting to happen on a headset's flash.
 func _append_line(line: String) -> void:
-	var lines: Array[String] = []
-	if FileAccess.file_exists(PATH):
-		var rf := FileAccess.open(PATH, FileAccess.READ)
-		if rf:
-			while not rf.eof_reached():
-				var l := rf.get_line()
-				if l != "":
-					lines.append(l)
-			rf.close()
-	lines.append(line)
-	if lines.size() > MAX_LINES:
-		lines = lines.slice(lines.size() - MAX_LINES)
-	var wf := FileAccess.open(PATH, FileAccess.WRITE)
-	if wf:
-		for l in lines:
-			wf.store_line(l)
-		wf.close()
+	var f := FileAccess.open(PATH, FileAccess.READ_WRITE if FileAccess.file_exists(PATH) else FileAccess.WRITE)
+	if f:
+		f.seek_end()
+		f.store_line(line)
+		f.close()
 	else:
 		push_warning("[event_log] could not open " + PATH + " for writing")
+
+# Once per launch, before anything is on screen: keep the newest MAX_LINES.
+func _trim() -> void:
+	if not FileAccess.file_exists(PATH):
+		return
+	var lines := FileAccess.get_file_as_string(PATH).split("\n", false)
+	if lines.size() <= MAX_LINES:
+		return
+	var f := FileAccess.open(PATH, FileAccess.WRITE)
+	if f:
+		for l in lines.slice(lines.size() - MAX_LINES):
+			f.store_line(l)
+		f.close()

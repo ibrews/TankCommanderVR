@@ -192,7 +192,7 @@ class Creeper:
 			return
 		if d < 60.0:
 			if d > 0.5:
-				look_at(Vector3(player.global_position.x, gp.y, player.global_position.z), Vector3.UP, true)
+				look_at(Vector3(player.global_position.x, gp.y, player.global_position.z), Vector3.UP)   # face is at -Z
 			var dir := Vector3(to_p.x, 0, to_p.z).normalized()
 			var ty := terrain.height(gp.x, gp.z) + 0.05
 			velocity = dir * 3.4 + Vector3(0, clampf((ty - gp.y) / delta, -10, 10), 0)
@@ -316,7 +316,7 @@ class GiantBaby:
 			var dir := to.normalized()
 			var spd := Tune.v("baby_speed")
 			global_position += dir * spd * delta
-			look_at(gp + dir, Vector3.UP, true)
+			look_at(gp + dir, Vector3.UP)   # face is at -Z
 			_phase += delta * 2.2
 			for i in _legs.size():
 				_legs[i].position.z = sin(_phase + i * PI) * 3.0
@@ -399,7 +399,7 @@ class GiantBaby:
 		# turret pop, scaled to a giant: tips onto its back over ~1s, then
 		# a ground-shake thud when it lands
 		_topple = create_tween()
-		_topple.tween_property(self, "rotation:x", -PI / 2.0, 1.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		_topple.tween_property(self, "rotation:x", PI / 2.0, 1.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 		_topple.tween_callback(func():
 			var lf: FxPool = get_tree().get_first_node_in_group("fx")
 			if lf:

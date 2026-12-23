@@ -24,6 +24,7 @@ class Heli:
 	var mg_timer := 0.0
 	var rocket_cool := 0.0
 	var _crashed := false
+	var _life := 0
 	var _rumble_cb: Callable = Callable()
 	var rotor: MeshInstance3D
 	var tail_rotor: MeshInstance3D
@@ -42,6 +43,7 @@ class Heli:
 
 	func _ready() -> void:
 		_build()
+		MeshKit.add_hull(self, Vector3(1.5, 1.9, 5.0), Vector3(0, 0, -0.6))
 		engine_p = Sfx.make_loop_player("jeep_loop", self, -2.0, 12.0)
 		engine_p.pitch_scale = 1.6
 		engine_p.play()
@@ -50,6 +52,7 @@ class Heli:
 
 	func _respawn() -> void:
 		_crashed = false
+		_life += 1
 		if engine_p and not engine_p.playing:
 			engine_p.play()
 		collective = 0.5
@@ -402,7 +405,10 @@ class Heli:
 		Game.damage_player(40.0)
 		_rumble(1.0, 0.4)
 		if Game.alive:
-			get_tree().create_timer(3.0).timeout.connect(_respawn)
+			var life := _life
+			get_tree().create_timer(3.0).timeout.connect(func():
+				if _life == life:   # restarting in the meantime already respawned us
+					_respawn())
 
 	# False once the pilot has left: hits on the empty aircraft are not theirs.
 	func _crewed() -> bool:

@@ -135,12 +135,12 @@ func _process(delta: float) -> void:
 				_t = 0.0
 				_next_check = Game.rng.randf_range(20.0, 45.0)
 				var roll := Game.rng.randf()
-				if roll < 0.22:
+				if roll < Tune.v("storm_chance"):
 					_intensity = 1.0
 					_storm_len = Game.rng.randf_range(55.0, 110.0)
 					state = SkyState.BUILDING
 					_t = 0.0
-				elif roll < 0.22 + Tune.v("fog_chance"):
+				elif roll < Tune.v("storm_chance") + Tune.v("fog_chance"):
 					_fog_len = Game.rng.randf_range(35.0, 75.0)
 					state = SkyState.FOG_BUILDING
 					_t = 0.0

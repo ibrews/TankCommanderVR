@@ -37,11 +37,13 @@ func _init(t: Terrain, p: Projectiles, f: FxPool) -> void:
 	fx = f
 	name = "PlayerJeep"
 	collision_layer = 2
-	collision_mask = 0
+	collision_mask = 1 | 4   # stopped by walls and enemy hulls (see _move)
 	add_to_group("player")
 
 func _ready() -> void:
 	_build()
+	MeshKit.add_hull(self, Vector3(1.8, 1.0, 3.6), Vector3(0, 1.0, 0.1))
+	terrain.ignore_ground(self)
 	engine_p = Sfx.make_loop_player("jeep_loop", self, -4.0, 10.0)
 	engine_p.play()
 	Game.game_restarted.connect(_respawn)
@@ -161,7 +163,8 @@ func _physics_process(delta: float) -> void:
 	# steering authority scales with speed; flips in reverse like a real car
 	yaw -= steer_in * clampf(absf(spd) / 5.0, 0.1, 1.0) * 1.1 * signf(spd if absf(spd) > 0.3 else 1.0) * delta
 	var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
-	global_position = terrain.clamp_to_arena(global_position + fwd * spd * delta)
+	_move(fwd, delta)
+	global_position = terrain.clamp_to_arena(global_position)
 	var target_y := terrain.height(global_position.x, global_position.z) + 0.05
 	global_position.y = move_toward(gp.y, target_y, 24.0 * delta)
 	# hug the slope, like the enemy jeep
@@ -193,6 +196,35 @@ func _physics_process(delta: float) -> void:
 			Sfx.play_at("mg", mpos, -8.0)
 			Game.make_noise()
 	cannon_cool = maxf(cannon_cool - delta, 0.0)
+
+# Drive one step: slide along walls instead of through them, knock props about,
+# run infantry over, and stop at deep water or lava like the tank does.
+func _move(fwd: Vector3, delta: float) -> void:
+	var ahead := global_position + fwd * signf(spd) * 3.0
+	if terrain.too_deep(ahead.x, ahead.z) and not terrain.too_deep(global_position.x, global_position.z):
+		spd = move_toward(spd, 0.0, 40.0 * delta)
+	var step := fwd * spd * delta
+	for i in 3:
+		var hit := move_and_collide(step)
+		if hit == null:
+			return
+		var other := hit.get_collider()
+		if EnemyLight.run_over(other, absf(spd)):
+			step = hit.get_remainder()
+			continue
+		if other is RigidBody3D:
+			other.apply_central_impulse(-hit.get_normal() * maxf(absf(spd), 2.0) * 6.0 + Vector3(0, 18, 0))
+		var n := hit.get_normal()
+		n.y = 0.0
+		n = n.normalized()
+		var head_on := absf(fwd.dot(n))
+		if head_on > 0.6 and absf(spd) > 6.0:
+			Sfx.play_at("thud", hit.get_position(), 0.0, 1.1)
+			if _rumble_cb.is_valid():
+				_rumble_cb.call(0.6, 0.12)
+		spd *= 1.0 - head_on
+		step = hit.get_remainder().slide(n)
+		step.y = 0.0
 
 ## Generic accessor read by net.gd's versus-mode state sync -- same shape as
 ## player_tank.gd's, so net.gd never needs to branch per vehicle type.

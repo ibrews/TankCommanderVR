@@ -23,6 +23,29 @@ var _noise := FastNoiseLite.new()
 var _dune := FastNoiseLite.new()
 var _detail := FastNoiseLite.new()
 
+# height() runs about a hundred times a frame in a big fight, so the config it
+# needs is unpacked once here instead of looked up by name on every call.
+var _rolling := 9.0
+var _detail_amp := 0.35
+var _dunes := false
+var _rim := true
+var _coast := false
+var _island := false
+var _archipelago := false
+var _volcano := false
+var _pond := false
+var _inland_lift := 0.0
+var _spawn_h := 1.0
+var _flats: Array[Vector4] = []      # x, z, radius, target height
+var _muds: Array[Vector2] = []
+# island chain (archipelago): x, z, radius, height
+const ISLES: Array[Vector4] = [Vector4(0, 90, 85, 6), Vector4(-125, -35, 55, 5), Vector4(115, -75, 50, 4.5),
+	Vector4(-10, -165, 48, 5.5), Vector4(155, 75, 40, 4), Vector4(-150, 115, 42, 4.5)]
+
+# The physics bodies under the visual ground. Only the walking player needs them:
+# vehicles follow height(), so they skip these (see ignore_ground).
+var ground_bodies: Array[StaticBody3D] = []
+
 func _init(config: Dictionary = {}) -> void:
 	name = "Terrain"
 	cfg = config if not config.is_empty() else Levels.get_config("outdoor")
@@ -38,6 +61,27 @@ func _init(config: Dictionary = {}) -> void:
 	_detail.noise_type = FastNoiseLite.TYPE_SIMPLEX
 	_detail.frequency = 0.15
 	_detail.seed = 5
+	_rolling = float(cfg.get("rolling", 9.0))
+	_detail_amp = 0.35 * float(cfg.get("detail", 1.0))
+	_dunes = cfg.get("dunes", false)
+	_rim = cfg.get("rim", true)
+	_coast = cfg.get("coast", false)
+	_island = cfg.get("island", false)
+	_archipelago = cfg.get("archipelago", false)
+	_volcano = cfg.get("volcano", false)
+	_pond = cfg.get("pond", false)
+	_inland_lift = float(cfg.get("inland_lift", 0.0))
+	_spawn_h = float(cfg.get("spawn_h", 1.0))
+	for f in cfg.get("flatten", []):
+		_flats.append(Vector4(f[0].x, f[0].y, f[1], f[2]))
+	# defaults: spawn + village area (indoor levels set spawn_h 0 — a 1.0
+	# target raised a smooth mound in the middle of the gym court)
+	_flats.append(Vector4(spawn.x, spawn.y, 45.0, _spawn_h))
+	var vil: Dictionary = cfg.get("village", {})
+	if not vil.is_empty():
+		_flats.append(Vector4(vil["center"].x, vil["center"].y, vil["spread"] + 14.0, float(cfg.get("village_h", 1.5))))
+	for mp in cfg.get("mud", []):
+		_muds.append(mp)
 
 func _ready() -> void:
 	_build_chunks()
@@ -56,38 +100,38 @@ func clamp_to_arena(pos: Vector3, roaming := false) -> Vector3:
 	return Vector3(flat.x, pos.y, flat.y)
 
 func height(x: float, z: float) -> float:
-	var h := _noise.get_noise_2d(x, z) * float(cfg.get("rolling", 9.0))
+	var h := _noise.get_noise_2d(x, z) * _rolling
 	# detail bumps scale per level: indoor floors (gym court, carpet) must be
 	# dead flat or every wall/prop base shows a gap
-	h += _detail.get_noise_2d(x, z) * 0.35 * float(cfg.get("detail", 1.0))
-	if cfg.get("dunes", false):
+	h += _detail.get_noise_2d(x, z) * _detail_amp
+	if _dunes:
 		var dune_mask: float = clampf((z - 40.0) / 90.0, 0.0, 1.0)
 		h += _dune.get_noise_2d(x, z) * 2.2 * dune_mask
 	# rim mountains fence the arena (gym has walls instead)
-	if cfg.get("rim", true):
+	if _rim:
 		var r: float = Vector2(x, z).length() / HALF
 		var rim: float = smoothstep(0.62, 0.98, r)
-		h += rim * rim * 85.0
-		h += _noise.get_noise_2d(x * 3.0, z * 3.0) * 14.0 * rim
+		if rim > 0.0:
+			h += rim * rim * 85.0
+			h += _noise.get_noise_2d(x * 3.0, z * 3.0) * 14.0 * rim
 	# level shapes
-	if cfg.get("coast", false):
+	if _coast:
 		# ocean along the north: seafloor drops past z = -30. Lift the inland
 		# side clear of the sea plane — raw rolling noise dipped below it and
 		# flooded half the beach with accidental lagoons
 		var coast_t: float = smoothstep(-30.0, -85.0, z)
-		h = lerpf(h + float(cfg.get("inland_lift", 0.0)), -6.0, coast_t)
-	if cfg.get("island", false):
+		h = lerpf(h + _inland_lift, -6.0, coast_t)
+	if _island:
 		var r_i: float = Vector2(x, z).length()
-		h = lerpf(h + float(cfg.get("inland_lift", 0.0)), -7.0, smoothstep(125.0, 165.0, r_i))
-	if cfg.get("archipelago", false):
+		h = lerpf(h + _inland_lift, -7.0, smoothstep(125.0, 165.0, r_i))
+	if _archipelago:
 		# island chain: max of radial bumps; channels drop to a real seafloor
 		var best := -6.5
-		for b in [[0.0, 90.0, 85.0, 6.0], [-125.0, -35.0, 55.0, 5.0], [115.0, -75.0, 50.0, 4.5],
-				[-10.0, -165.0, 48.0, 5.5], [155.0, 75.0, 40.0, 4.0], [-150.0, 115.0, 42.0, 4.5]]:
-			var t: float = smoothstep(b[2] * 0.45, b[2], Vector2(x, z).distance_to(Vector2(b[0], b[1])))
-			best = maxf(best, lerpf(b[3], -6.5, t))
+		for b in ISLES:
+			var t: float = smoothstep(b.z * 0.45, b.z, Vector2(x, z).distance_to(Vector2(b.x, b.y)))
+			best = maxf(best, lerpf(b.w, -6.5, t))
 		h = h * 0.3 + best
-	if cfg.get("volcano", false):
+	if _volcano:
 		# caldera bowl with a ring ridge + three spoke bridges over the lava
 		var rv: float = Vector2(x, z).length()
 		var bowl: float = -8.0 + smoothstep(95.0, 130.0, rv) * 16.0
@@ -100,30 +144,20 @@ func height(x: float, z: float) -> float:
 				spoke = maxf(spoke, 1.0 - d_line * 0.45)
 		var hub: float = 1.5 - rv * 0.14
 		h = maxf(maxf(bowl, ring), maxf(spoke, hub))
-	# config flatten zones
-	for f in cfg.get("flatten", []):
-		h = _flatten(h, Vector2(x, z), f[0], f[1], f[2])
-	# defaults: spawn + village area (indoor levels set spawn_h 0 — a 1.0
-	# target raised a smooth mound in the middle of the gym court)
-	h = _flatten(h, Vector2(x, z), spawn, 45.0, float(cfg.get("spawn_h", 1.0)))
-	var vil: Dictionary = cfg.get("village", {})
-	if not vil.is_empty():
-		h = _flatten(h, Vector2(x, z), vil["center"], vil["spread"] + 14.0, float(cfg.get("village_h", 1.5)))
-	if cfg.get("pond", false):
+	# config flatten zones, then the spawn and the village (order matters)
+	for f in _flats:
+		var fd := Vector2(x, z).distance_to(Vector2(f.x, f.y))
+		if fd < f.z:
+			h = lerpf(f.w, h, smoothstep(f.z * 0.55, f.z, fd))
+	if _pond:
 		var pd: float = Vector2(x, z).distance_to(POND_CENTER)
 		if pd < 34.0:
 			h = lerpf(h, -2.6, smoothstep(34.0, 12.0, pd))
 	# mud pools sink slightly
-	for mp in cfg.get("mud", []):
+	for mp in _muds:
 		var md: float = Vector2(x, z).distance_to(mp)
 		if md < 30.0:
 			h = lerpf(h, h - 1.2, smoothstep(30.0, 10.0, md))
-	return h
-
-func _flatten(h: float, p: Vector2, center: Vector2, radius: float, target: float) -> float:
-	var d := p.distance_to(center)
-	if d < radius:
-		return lerpf(target, h, smoothstep(radius * 0.55, radius, d))
 	return h
 
 func normal(x: float, z: float) -> Vector3:
@@ -207,6 +241,21 @@ func _build_chunks() -> void:
 					if cch is StaticBody3D:
 						cch.set_script(load("res://addons/godot-xr-tools/objects/climbable.gd"))
 						cch.collision_layer |= MeshKit.CLIMB_LAYER
+						ground_bodies.append(cch)
+
+# For anything that follows height() itself. Sliding a hull box along the ground
+# mesh as well cost about 0.2 ms per enemy per frame on a fast PC, and a hull
+# could snag on a triangle edge the analytic ground does not have. Buildings,
+# rocks and walls still block.
+func ignore_ground(body: PhysicsBody3D) -> void:
+	for g in ground_bodies:
+		body.add_collision_exception_with(g)
+
+# Ground vehicles (tank, jeep) turn back here: the sea, or the lava bowl.
+func too_deep(x: float, z: float) -> bool:
+	if Game.mutator == "underwater":
+		return false
+	return height(x, z) < (float(cfg["lava_y"]) + 0.8 if cfg.has("lava_y") else -1.1)
 
 func _chunk_mesh(x0: float, z0: float, size: float, quads: int = QUADS) -> ArrayMesh:
 	var st := SurfaceTool.new()

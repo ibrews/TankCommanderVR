@@ -48,7 +48,7 @@ func start_transit(target: Vector2) -> void:
 		var gp := global_position
 		heading = atan2(-(target.x - gp.x), -(target.y - gp.z))
 		alt = 70.0
-		basis = Basis(Vector3.UP, heading + PI)  # mesh faces +Z, same as the per-frame basis below
+		basis = Basis(Vector3.UP, heading)  # nose is -Z, same as the per-frame basis below
 
 func _init(t: Terrain, p: Projectiles, f: FxPool, pl: CharacterBody3D) -> void:
 	terrain = t
@@ -102,6 +102,7 @@ func _ready() -> void:
 	engine_p.play()
 	orbit_dir = 1.0 if Game.rng.randf() > 0.5 else -1.0
 	attack_timer = Game.rng.randf_range(6.0, 14.0)
+	hp = Tune.v("plane_hp")
 	if _has_transit:
 		var gp := global_position
 		heading = atan2(-(transit_target.x - gp.x), -(transit_target.y - gp.z))
@@ -161,8 +162,9 @@ func _physics_process(delta: float) -> void:
 	velocity = fwd * speed + Vector3(0, vy, 0)
 	global_position += velocity * delta
 	# visual bank + pitch
-	var bank := clampf(-_last_turn * 1.4, -0.9, 0.9)
-	basis = Basis.from_euler(Vector3(clampf(-vy * 0.03, -0.5, 0.5), heading + PI, bank))
+	# (the nose is at -Z: turned half round, every plane flew tail first)
+	var bank := clampf(_last_turn * 1.4, -0.9, 0.9)
+	basis = Basis.from_euler(Vector3(clampf(vy * 0.03, -0.5, 0.5), heading, bank))
 	engine_p.pitch_scale = clampf(1.0 - velocity.dot(to_player.normalized()) / 150.0, 0.8, 1.3)
 
 var _last_turn := 0.0

@@ -19,6 +19,7 @@ var mg_timer := 0.0
 var bomb_cool := 0.0
 var bombs := 12
 var _crashed := false
+var _life := 0
 var _rumble_cb: Callable = Callable()
 
 var engine_p: AudioStreamPlayer3D
@@ -38,6 +39,8 @@ func _init(t: Terrain, p: Projectiles, f: FxPool) -> void:
 
 func _ready() -> void:
 	_build()
+	MeshKit.add_hull(self, Vector3(1.1, 1.3, 7.6))
+	MeshKit.add_hull(self, Vector3(9.6, 0.4, 1.8), Vector3(0, -0.15, -0.3))
 	engine_p = Sfx.make_loop_player("plane_loop", self, -4.0, 10.0)
 	engine_p.play()
 	Game.game_restarted.connect(_respawn)
@@ -45,6 +48,7 @@ func _ready() -> void:
 
 func _respawn() -> void:
 	_crashed = false
+	_life += 1
 	if engine_p and not engine_p.playing:
 		engine_p.play()
 	speed = 35.0
@@ -363,7 +367,10 @@ func _crash() -> void:
 	Game.damage_player(45.0)
 	_rumble(1.0, 0.4)
 	if Game.alive:
-		get_tree().create_timer(3.0).timeout.connect(_respawn)
+		var life := _life
+		get_tree().create_timer(3.0).timeout.connect(func():
+			if _life == life:   # restarting in the meantime already respawned us
+				_respawn())
 
 # False once the pilot has bailed out: hits on the empty aircraft are not theirs.
 func _crewed() -> bool:

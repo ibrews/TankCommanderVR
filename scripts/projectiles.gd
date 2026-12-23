@@ -5,7 +5,7 @@ extends Node3D
 
 enum Kind { SHELL, ROCKET, MG, ENEMY_SHELL, PLANE_ROCKET, ENEMY_MG, MORTAR, BOMB }
 
-const POOL := 48
+const MAX_POOL := 48
 const GRAV := {Kind.SHELL: 3.0, Kind.ROCKET: 0.0, Kind.MG: 0.0, Kind.ENEMY_SHELL: 9.8, Kind.PLANE_ROCKET: 1.0,
 	Kind.ENEMY_MG: 0.0, Kind.MORTAR: 9.8, Kind.BOMB: 9.8}
 const TTL := {Kind.SHELL: 7.0, Kind.ROCKET: 7.0, Kind.MG: 1.4, Kind.ENEMY_SHELL: 9.0, Kind.PLANE_ROCKET: 6.0,
@@ -16,6 +16,13 @@ const SPLASH_R := {Kind.SHELL: 4.5, Kind.ROCKET: 6.0, Kind.MG: 0.0, Kind.ENEMY_S
 	Kind.ENEMY_MG: 0.0, Kind.MORTAR: 6.5, Kind.BOMB: 11.0}
 const SPLASH_DMG := {Kind.SHELL: 20.0, Kind.ROCKET: 22.0, Kind.MG: 0.0, Kind.ENEMY_SHELL: 10.0, Kind.PLANE_ROCKET: 8.0,
 	Kind.ENEMY_MG: 0.0, Kind.MORTAR: 16.0, Kind.BOMB: 30.0}
+
+# tuning.cfg dial for each kind. DIRECT holds the same numbers as the defaults; the
+# dial scales direct hit and splash together.
+const DIAL := {Kind.SHELL: "shell_dmg", Kind.ROCKET: "rocket_dmg", Kind.MG: "mg_dmg", Kind.ENEMY_SHELL: "enemy_shell_dmg",
+	Kind.PLANE_ROCKET: "plane_rocket_dmg", Kind.ENEMY_MG: "enemy_mg_dmg", Kind.MORTAR: "mortar_dmg", Kind.BOMB: "bomb_dmg"}
+const PLAYER_HITS := 1 | 4                      # world, enemies
+const ENEMY_HITS := 1 | 2 | OnFootBody.LAYER    # world, player vehicles, the player on foot
 
 var terrain: Terrain
 var fx: FxPool
@@ -117,7 +124,13 @@ func fire(kind: int, pos: Vector3, vel: Vector3, exclude: Array = [], from_playe
 			mesh = mi
 			break
 	if mesh == null:
+		# every tracer of this kind is in the air. Sharing one made two shots fight
+		# over it, and the survivor flew on invisible.
 		mesh = pool[0]
+		if pool.size() < MAX_POOL:
+			mesh = pool[0].duplicate()
+			add_child(mesh)
+			pool.append(mesh)
 	mesh.visible = true
 	mesh.global_position = pos
 	var trail: GPUParticles3D = null
@@ -163,7 +176,7 @@ func _physics_process(delta: float) -> void:
 		var new_pos: Vector3 = p.pos + p.vel * delta
 		var hit := false
 		# body hit
-		var mask := (1 | 4) if p.player else (1 | 2)
+		var mask := PLAYER_HITS if p.player else ENEMY_HITS
 		var q := PhysicsRayQueryParameters3D.create(p.pos, new_pos, mask, p.exclude)
 		var res := space.intersect_ray(q)
 		if res:
@@ -213,9 +226,10 @@ func _seek_target(pos: Vector3, vel: Vector3) -> Vector3:
 
 func _impact(p: Dictionary, at: Vector3, collider: Object) -> void:
 	var kind: int = p.kind
+	var power: float = Tune.v(DIAL[kind]) / DIRECT[kind]
 	var can_damage: bool = damage_enabled and not p.get("visual", false)
 	if can_damage and collider and collider.has_method("take_damage"):
-		collider.take_damage(DIRECT[kind], at)
+		collider.take_damage(DIRECT[kind] * power, at)
 	elif can_damage and collider and collider.has_meta("cabbage_owner"):
 		collider.get_meta("cabbage_owner").tragedy()
 	if kind == Kind.MG or kind == Kind.ENEMY_MG:
@@ -238,4 +252,4 @@ func _impact(p: Dictionary, at: Vector3, collider: Object) -> void:
 				continue
 			var d := node.global_position.distance_to(at)
 			if d < r + 2.5 and not (collider == node):
-				node.take_damage(SPLASH_DMG[kind] * clampf(1.0 - d / (r + 2.5), 0.2, 1.0), at)
+				node.take_damage(SPLASH_DMG[kind] * power * clampf(1.0 - d / (r + 2.5), 0.2, 1.0), at)

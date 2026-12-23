@@ -1368,7 +1368,9 @@ func _check_reentry() -> void:
 	if m == null:
 		return
 	var v: Node3D = m.get("current_vehicle")
-	if v == null or not is_instance_valid(v):
+	# the seat you left has priority, but only while you are standing at it: any
+	# other parked vehicle in reach is fair game
+	if v == null or not is_instance_valid(v) or _entry_distance(v.cockpit["seat_anchor"]) > ENTRY_RADIUS:
 		v = _nearest_enterable_vehicle()
 	# grip, the left-trigger hold-gesture family shared with the exit
 	# binding, or a plain B press — one input vocabulary for enter and exit

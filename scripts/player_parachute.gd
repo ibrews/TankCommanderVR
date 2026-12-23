@@ -50,6 +50,7 @@ func _init(t: Terrain, p: Projectiles, f: FxPool) -> void:
 
 func _ready() -> void:
 	_build()
+	MeshKit.add_hull(self, Vector3(0.7, 1.4, 0.7), Vector3(0, 0.1, 0))
 
 # Called by main.exit_vehicle_airborne() right after construction, with the
 # plane's position/basis/velocity at the moment of hatch-pull so the fall

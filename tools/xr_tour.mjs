@@ -29,7 +29,9 @@ for(const shot of shots){
   await run({menu:true});await sleep(400);
   await run({vehicle:shot.vehicle,level:shot.level});
   await sleep(6500); // establishing shot plus seat calibration
-  const s=read();
+  let s=read(); // null while the game is halfway through writing the file
+  for(let i=0;!s&&i<40;i++){await sleep(50);s=read();}
+  if(!s) throw Error('no readback for '+shot.name);
   writeFileSync(join(out,shot.name+'.png'),await metaxrsimCapture('left'));
   const row={name:shot.name,state:s.state,fps:s.fps,draws:s.draws,prims:s.prims,cpu_ms:+s.cpu_ms?.toFixed(2),eye:s.eye?.map(n=>+n.toFixed(2))};
   report.push(row);console.log(JSON.stringify(row));

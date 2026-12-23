@@ -8,6 +8,8 @@
 class_name OnFootBody
 extends XRToolsPlayerBody
 
+const LAYER := 1 << 6
+
 var terrain: Terrain
 var projectiles: Projectiles
 var fx: FxPool
@@ -43,7 +45,7 @@ func _init(t: Terrain, p: Projectiles, f: FxPool) -> void:
 	projectiles = p
 	fx = f
 	name = "OnFootBody"
-	collision_layer = 1 << 6   # layer 7 "Player Body" (0-indexed bit 6)
+	collision_layer = LAYER   # layer 7 "Player Body" (0-indexed bit 6)
 	collision_mask = (1 << 0) | (1 << 3)  # layer 1 "Static World" + layer 4 "Enemies"
 	add_to_group("player")
 
@@ -77,6 +79,7 @@ func set_enabled(new_value) -> void:
 		global_position = (get_parent() as Node3D).global_position
 		velocity = Vector3.ZERO
 	super.set_enabled(new_value)
+	collision_layer = LAYER if new_value else 0   # a parked body must not catch enemy fire
 
 # arena-radius safety clamp + energy-drink boost timeout, layered on top of
 # the addon's own physics solve (called first via super).

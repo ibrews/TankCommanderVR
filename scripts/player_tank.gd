@@ -7,11 +7,9 @@ extends CharacterBody3D
 
 const MAX_TRACK := 7.0          # m/s per track
 const YAW_GAIN := 0.55          # differential yaw authority
-const ACCEL := 3.2
 const TURRET_SLEW := 0.85       # rad/s
 const GUN_EL_MIN := deg_to_rad(-6.0)
 const GUN_EL_MAX := deg_to_rad(16.0)
-const SHELL_SPEED := 150.0
 const MG_PERIOD := 0.11
 const ROCKET_COOLDOWN := 3.0
 
@@ -137,6 +135,7 @@ func _ready() -> void:
 	shape.shape = box
 	shape.position = Vector3(0, 1.05, 0)
 	add_child(shape)
+	terrain.ignore_ground(self)
 	engine_p = Sfx.make_loop_player("engine_loop", self, -80.0)
 	tracks_p = Sfx.make_loop_player("tracks_loop", self, -80.0)
 	turret_p = Sfx.make_loop_player("turret_loop", turret, -80.0)
@@ -713,7 +712,7 @@ func effective_drive() -> Vector2:
 		0:
 			return Vector2.ZERO      # neutral: engine revs, nothing happens
 		-1:
-			return Vector2(-l, -r) * 0.6  # reverse gear: inverted, slower
+			return Vector2(-l, -r) * Tune.v("reverse_scale")  # reverse gear: inverted, slower
 		_:
 			return Vector2(l, r)
 
@@ -735,7 +734,7 @@ func _update_drive(delta: float) -> void:
 	var mud: float = lerpf(Tune.v("mud_slow"), 1.0, 1.0 if Levels.mud_factor(global_position) >= 1.0 else 0.0)
 	var target_fwd := (cmd.x + cmd.y) * 0.5 * Tune.v("tank_max_speed") * mud * Game.speed_scale()
 	var target_yaw_rate := (cmd.x - cmd.y) * YAW_GAIN * 2.0
-	_spd = move_toward(_spd, target_fwd, ACCEL * delta)
+	_spd = move_toward(_spd, target_fwd, Tune.v("tank_accel") * delta)
 	_yaw_rate = move_toward(_yaw_rate, target_yaw_rate, 2.5 * delta)
 	yaw += _yaw_rate * delta
 
@@ -743,13 +742,9 @@ func _update_drive(delta: float) -> void:
 	# NOTE: Basis yaw convention checked below in _align; forward = -Z rotated by yaw
 	# tanks do not swim: refuse to drive into deep water (beach/island)
 	# — or into the lava bowl (volcano): same gate, hotter consequences
-	if Game.mutator != "underwater":
-		var floor_limit := -1.1
-		if Levels.current.has("lava_y"):
-			floor_limit = float(Levels.current["lava_y"]) + 0.8
-		var ahead := global_position + fwd_dir * signf(_spd) * 4.0
-		if terrain.height(ahead.x, ahead.z) < floor_limit and terrain.height(global_position.x, global_position.z) > floor_limit:
-			_spd = move_toward(_spd, 0.0, 20.0 * delta)
+	var ahead := global_position + fwd_dir * signf(_spd) * 4.0
+	if terrain.too_deep(ahead.x, ahead.z) and not terrain.too_deep(global_position.x, global_position.z):
+		_spd = move_toward(_spd, 0.0, 20.0 * delta)
 	var hvel := fwd_dir * _spd
 	# storm/tornado wind shove
 	var weather: Weather = get_tree().get_first_node_in_group("weather")
@@ -777,7 +772,9 @@ func _update_drive(delta: float) -> void:
 	for ci in get_slide_collision_count():
 		var col := get_slide_collision(ci)
 		var body := col.get_collider()
-		if body is RigidBody3D:
+		if EnemyLight.run_over(body, absf(_spd)):
+			_rumble(0.5, 0.08)
+		elif body is RigidBody3D:
 			body.apply_central_impulse(-col.get_normal() * maxf(absf(_spd), 2.0) * 8.0 + Vector3(0, 24, 0))
 			Sfx.play_at("boing", body.global_position, -4.0)
 	# track dust while moving
@@ -964,10 +961,11 @@ func fire_cannon(from_stick := false) -> void:
 	else:
 		auto_reload = false
 	var dir := -muzzle.global_transform.basis.z
+	var vel := dir * Tune.v("shell_speed") + velocity
 	Game.make_noise()
-	projectiles.fire(Projectiles.Kind.SHELL, muzzle.global_position, dir * SHELL_SPEED + velocity, [get_rid()], true)
-	NetManager.broadcast_shot(Projectiles.Kind.SHELL, muzzle.global_position, dir * SHELL_SPEED + velocity)
-	NetManager.versus_shot(Projectiles.Kind.SHELL, muzzle.global_position, dir * SHELL_SPEED + velocity)
+	projectiles.fire(Projectiles.Kind.SHELL, muzzle.global_position, vel, [get_rid()], true)
+	NetManager.broadcast_shot(Projectiles.Kind.SHELL, muzzle.global_position, vel)
+	NetManager.versus_shot(Projectiles.Kind.SHELL, muzzle.global_position, vel)
 	fx.muzzle_flash(muzzle.global_position + dir * 0.5, 1.6)
 	Sfx.play_at("cannon", muzzle.global_position, 4.0)
 	_set_lamp("reload", true)
@@ -1141,14 +1139,7 @@ func _update_reticle() -> void:
 	var from := muzzle.global_position
 	var dir := -muzzle.global_transform.basis.z
 	var dist := 400.0
-	# analytic terrain march
-	var t := 10.0
-	while t < 400.0:
-		var p := from + dir * t
-		if p.y < terrain.height(p.x, p.z):
-			dist = t
-			break
-		t += 12.0
+	# the ground is a physics body too, so one ray finds whatever the shot would
 	var q := PhysicsRayQueryParameters3D.create(from, from + dir * dist, 1 | 4, [get_rid()])
 	var res := get_world_3d().direct_space_state.intersect_ray(q)
 	var hit := from + dir * dist

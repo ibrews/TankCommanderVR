@@ -14,6 +14,8 @@ var _splats: Array = []
 var _confetti: Array = []
 var _steams: Array = []
 var _sparkles: Array = []
+var _hit_sparks: Array[GPUParticles3D] = []
+var _next_spark := 0
 
 func _init() -> void:
 	name = "Fx"
@@ -40,6 +42,11 @@ func _ready() -> void:
 		_steams.append(_make_steam())
 	for i in 3:
 		_sparkles.append(_make_sparkle())
+	for i in 6:
+		var sp := _particles(8, 0.45, 3.0, 9.0, 0.10, 0.24, Vector3(0, -9.0, 0),
+			"res://assets/tex/flash.png", Color(1.0, 0.9, 0.5, 1.0), Color(1.0, 0.45, 0.1, 0.0), true)
+		add_child(sp)
+		_hit_sparks.append(sp)
 
 func _smoke_mat(tex_path: String, additive := false) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -279,8 +286,15 @@ func explosion(pos: Vector3, big := false, cam_pos := Vector3.ZERO) -> void:
 # Optional mid stop (a.a > 0) turns the 2-key ramp into hot→dark→transparent —
 # the smoke fix: the old ramp went dark→LIGHTER grey, which reads backwards
 # (real smoke starts flame-lit cream, chars dark, then thins out).
+# Ramps are cached: there are only a handful, and every explosion used to upload
+# two new gradient textures on the very frame it needed to be smooth.
+var _ramps := {}
 func _tint_particles(p: GPUParticles3D, from: Color, to: Color, mid := Color(0, 0, 0, 0)) -> void:
 	var pm := p.process_material as ParticleProcessMaterial
+	var key := [from, to, mid]
+	if _ramps.has(key):
+		pm.color_ramp = _ramps[key]
+		return
 	var grad := Gradient.new()
 	grad.set_color(0, from)
 	grad.set_color(1, to)
@@ -288,6 +302,7 @@ func _tint_particles(p: GPUParticles3D, from: Color, to: Color, mid := Color(0, 
 		grad.add_point(0.28, mid)
 	var gt := GradientTexture1D.new()
 	gt.gradient = grad
+	_ramps[key] = gt
 	pm.color_ramp = gt
 
 func paint_splat(pos: Vector3, color: Color, size := 1.6) -> void:
@@ -340,13 +355,12 @@ func debris_burst(pos: Vector3, count: int, _col: Color) -> void:
 			d.spin = Vector3(Game.rng.randf_range(-8, 8), Game.rng.randf_range(-8, 8), Game.rng.randf_range(-8, 8))
 
 func spark_burst(pos: Vector3) -> void:
-	var best: Dictionary = _explosions[0]
-	for e in _explosions:
-		if e.t > best.t:
-			best = e
-	# reuse sparks pass only
-	best.sparks.global_position = pos
-	best.sparks.restart()
+	# its own pool: borrowing an explosion's sparks drew nothing, because an idle
+	# explosion's root is hidden
+	var p := _hit_sparks[_next_spark]
+	_next_spark = (_next_spark + 1) % _hit_sparks.size()
+	p.global_position = pos
+	p.restart()
 
 func dust(pos: Vector3, s := 1.0) -> void:
 	var best: Dictionary = _dusts[0]

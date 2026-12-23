@@ -78,6 +78,7 @@ func _ready() -> void:
 	shape.shape = box
 	shape.position = Vector3(0, 1.0, 0)
 	add_child(shape)
+	terrain.ignore_ground(self)
 	blob = MeshInstance3D.new()
 	var qm := QuadMesh.new()
 	qm.size = Vector2(4.2, 7.0)

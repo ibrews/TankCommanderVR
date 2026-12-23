@@ -15,6 +15,7 @@ const HIP_YAW_HEAD_WEIGHT := 0.7  # vs. 0.3 hand-implied yaw — damped blend
 const HIP_YAW_DAMP := 4.0
 const SHOULDER_Y := 0.22         # shoulder height above hip, local
 const SHOULDER_X := 0.15         # shoulder half-width
+const TORSO_TOP := 0.24          # top of the torso above the hip origin: just over the shoulders
 const UPPER_ARM_LEN := 0.27
 const FOREARM_LEN := 0.25
 const ARM_RADIUS := 0.042
@@ -119,10 +120,15 @@ func _rebuild() -> void:
 	_hip = Node3D.new()
 	_hip.name = "Hip"
 	add_child(_hip)
-	var torso_h := 0.30 if mode == Mode.SEATED else 0.40
+	# The torso hangs from the shoulders. It used to hang from the hip origin,
+	# 22 cm lower, which left the head and arms floating above a separate body.
+	var torso_h := 0.54 if mode == Mode.SEATED else 0.64
 	_torso = _mk_cyl(0.13, 0.17, torso_h, tint)
-	_torso.position = Vector3(0, -torso_h * 0.5, 0)
+	_torso.position = Vector3(0, TORSO_TOP - torso_h * 0.5, 0)
 	_hip.add_child(_torso)
+	var neck := _mk_cyl(0.05, 0.06, 0.18, tint.lightened(0.2))
+	neck.position = Vector3(0, TORSO_TOP + 0.07, 0)
+	_hip.add_child(neck)
 	# chest rig / vest + belt + backpack — breaks up the plain cylinder
 	var vest := MeshInstance3D.new()
 	var vbm := BoxMesh.new()
@@ -132,17 +138,17 @@ func _rebuild() -> void:
 	vmat.albedo_color = tint.darkened(0.45)
 	vmat.roughness = 0.85
 	vest.material_override = vmat
-	vest.position = Vector3(0, -torso_h * 0.38, -0.115)
+	vest.position = Vector3(0, TORSO_TOP - torso_h * 0.42, -0.115)
 	_hip.add_child(vest)
 	var pack := MeshInstance3D.new()
 	var pbm := BoxMesh.new()
 	pbm.size = Vector3(0.22, torso_h * 0.55, 0.09)
 	pack.mesh = pbm
 	pack.material_override = vmat
-	pack.position = Vector3(0, -torso_h * 0.42, 0.14)
+	pack.position = Vector3(0, TORSO_TOP - torso_h * 0.42, 0.14)
 	_hip.add_child(pack)
 	var belt := _mk_cyl(0.155, 0.165, 0.05, tint.darkened(0.5))
-	belt.position = Vector3(0, -torso_h * 0.92, 0)
+	belt.position = Vector3(0, TORSO_TOP - torso_h * 0.92, 0)
 	_hip.add_child(belt)
 	# shoulder pads
 	for spx in [-SHOULDER_X, SHOULDER_X]:
@@ -155,7 +161,7 @@ func _rebuild() -> void:
 		# panel, Rec Room's own long-standing default. Revisit only if bare
 		# floating-torso reads badly once players are visibly walking.
 		_skirt = _mk_cyl(0.21, 0.05, 0.26, tint.darkened(0.15))
-		_skirt.position = Vector3(0, -torso_h - 0.10, 0)
+		_skirt.position = Vector3(0, TORSO_TOP - torso_h - 0.10, 0)
 		_hip.add_child(_skirt)
 
 	_shoulder_l = Node3D.new()
@@ -264,7 +270,9 @@ func _solve_arm(is_left: bool, hand_pos: Vector3) -> void:
 	var shoulder_angle := acos(cos_a)
 	# pole hint: elbow bends toward "down and slightly out" (outward = away
 	# from body midline) rather than flipping inside-out
-	var out := Vector3.LEFT if is_left else Vector3.RIGHT
+	# (outward for THIS body: a world axis bent the elbows the wrong way as soon as
+	# it turned round)
+	var out := _hip.global_basis.x * (-1.0 if is_left else 1.0)
 	var pole := (Vector3.DOWN + out * 0.6).normalized()
 	var bend_axis := dir.cross(pole)
 	if bend_axis.length() < 0.001:
@@ -272,15 +280,15 @@ func _solve_arm(is_left: bool, hand_pos: Vector3) -> void:
 	bend_axis = bend_axis.normalized()
 	var elbow_dir := dir.rotated(bend_axis, shoulder_angle)
 	var elbow := s + elbow_dir * UPPER_ARM_LEN
-	upper.transform = _segment_local(upper.get_parent(), s, elbow, UPPER_ARM_LEN)
-	fore.transform = _segment_local(fore.get_parent(), elbow, h, FOREARM_LEN)
+	upper.transform = _segment_local(upper.get_parent(), s, elbow)
+	fore.transform = _segment_local(fore.get_parent(), elbow, h)
 
 # Positions/orients a bone mesh (its CylinderMesh runs along local +Y) so it
 # spans world-space points a->b, expressed in `relative_to`'s local space
 # (upper/forearm meshes are direct children of this AvatarRig, not of the
 # shoulder socket, since the socket only defines the *rest* pose — the
 # solved elbow position can be anywhere).
-func _segment_local(relative_to: Node, a: Vector3, b: Vector3, rest_len: float) -> Transform3D:
+func _segment_local(relative_to: Node, a: Vector3, b: Vector3) -> Transform3D:
 	var parent_xform: Transform3D = (relative_to as Node3D).global_transform if relative_to is Node3D else global_transform
 	var inv := parent_xform.affine_inverse()
 	var la := inv * a
@@ -295,7 +303,9 @@ func _segment_local(relative_to: Node, a: Vector3, b: Vector3, rest_len: float) 
 		up = Vector3.RIGHT
 	var x := up.cross(dir).normalized()
 	var z := dir.cross(x).normalized()
-	var basis := Basis(x, dir, z).scaled(Vector3(1, len / rest_len, 1))
+	# The limb mesh is 1 m tall, so its Y axis is the whole segment. (Scaling by
+	# len / rest length drew every arm as crossed one-metre poles.)
+	var basis := Basis(x, dir * len, z)
 	return Transform3D(basis, (la + lb) * 0.5)
 
 func _mk_sphere(radius: float, col: Color) -> MeshInstance3D:
