@@ -806,8 +806,7 @@ func _relay_apply_evt(env: Dictionary) -> void:
 	match e:
 		"c_event": c_event(env.get("kind", ""))
 		"s_shot":
-			if projectiles:
-				projectiles.fire(int(env["kind"]), _un_v3(env["pos"]), _un_v3(env["vel"]), [], true)
+			s_shot(int(env["kind"]), _un_v3(env["pos"]), _un_v3(env["vel"]))
 		"v_i_died": v_i_died()
 		"v_shot":
 			v_shot(int(env["kind"]), _un_v3(env["pos"]), _un_v3(env["vel"]))
@@ -971,6 +970,8 @@ func c_event(kind: String) -> void:
 	match kind:
 		"fire":
 			co_tank.fire_cannon(false)
+		"fire_stick":   # stick fire auto-reloads, as it does solo
+			co_tank.fire_cannon(true)
 		"breech":
 			if not co_tank.loaded and co_tank.ammo > 0:
 				co_tank._chamber()
@@ -1021,7 +1022,23 @@ func s_driver_head(head_rel: Transform3D, hand_l_rel := Transform3D(), hand_r_re
 func s_shot(kind: int, pos: Vector3, vel: Vector3) -> void:
 	# visual projectile on the client (damage disabled there)
 	if projectiles:
-		projectiles.fire(kind, pos, vel, [], true)
+		projectiles.fire(kind, pos, vel, [], true, true)
+	_shot_feedback(kind, pos)
+
+# The bang and flash of a shot fired on the other headset. A co-op gunner's own
+# cannon used to be silent: it fires on the host and only the shell came back.
+func _shot_feedback(kind: int, pos: Vector3) -> void:
+	match kind:
+		Projectiles.Kind.SHELL:
+			Sfx.play_at("cannon", pos, 4.0)
+			if fx:
+				fx.muzzle_flash(pos, 1.6)
+		Projectiles.Kind.ROCKET:
+			Sfx.play_at("rocket", pos, 2.0)
+			if fx:
+				fx.muzzle_flash(pos, 0.9)
+		Projectiles.Kind.MG:
+			Sfx.play_at("mg", pos, -4.0)
 
 func broadcast_shot(kind: int, pos: Vector3, vel: Vector3) -> void:
 	if not (hosting and has_player()):
@@ -1185,6 +1202,7 @@ func v_shot(kind: int, pos: Vector3, vel: Vector3) -> void:
 		# visual only; from_player=false so it collides with us, not with the
 		# shooter's replica (where it starts, and used to burst at once)
 		projectiles.fire(kind, pos, vel, [], false, true)
+	_shot_feedback(kind, pos)
 
 func versus_shot(kind: int, pos: Vector3, vel: Vector3) -> void:
 	if not (has_player() and Game.mode == Game.Mode.VERSUS):

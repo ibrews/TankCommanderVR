@@ -950,7 +950,7 @@ func fire_cannon(from_stick := false) -> void:
 			Sfx.play_at("click", muzzle.global_position, -6.0)
 			if Game.help_on:
 				cockpit["labels"]["hint"].text = "PULL RED BREECH LEVER TO RELOAD"
-		NetManager.send_client_event("fire")
+		NetManager.send_client_event("fire_stick" if from_stick else "fire")
 		return
 	if not loaded:
 		Sfx.play_at("click", muzzle.global_position, -6.0)
@@ -1013,6 +1013,9 @@ func _fire_mg() -> void:
 	dir = dir.rotated(Vector3.UP, Game.rng.randf_range(-0.008, 0.008))
 	dir = dir.rotated(coax.global_transform.basis.x.normalized(), Game.rng.randf_range(-0.008, 0.008))
 	projectiles.fire(Projectiles.Kind.MG, coax.global_position, dir * 220.0, [get_rid()], true)
+	# the other headset draws it too: in co-op the MG's operator is usually there
+	NetManager.broadcast_shot(Projectiles.Kind.MG, coax.global_position, dir * 220.0)
+	NetManager.versus_shot(Projectiles.Kind.MG, coax.global_position, dir * 220.0)
 	Sfx.play_at("mg", coax.global_position, -4.0)
 	_rumble(0.15, 0.03)
 
