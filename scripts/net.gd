@@ -178,6 +178,21 @@ func is_client() -> bool:
 func active() -> bool:
 	return hosting or client
 
+# What a guest in the driver's seat is asking for, as a stick vector. The host
+# only receives a stick, so the physical tillers are converted to one (the
+# inverse of PlayerTank.effective_drive()).
+func _my_drive_input(t: PlayerTank) -> Vector2:
+	if t.stick_drive.length() > 0.08:
+		return t.stick_drive
+	var l := t.tiller_l_v
+	var r := t.tiller_r_v
+	if absf(l) < 0.04 and absf(r) < 0.04:
+		return Vector2.ZERO
+	if t.gear < 0:
+		l *= -0.6
+		r *= -0.6
+	return Vector2((l - r) * 0.5, (l + r) * 0.5)
+
 # co-op seat helpers: which station does THIS peer currently occupy? Solo
 # (not active) is always "both", so callers that gate on these still work.
 func i_am_driver() -> bool:
@@ -518,7 +533,7 @@ func _process(delta: float) -> void:
 				# stream whichever station this client currently holds; the host
 				# routes it to the turret (gunner) or the tracks (driver)
 				if i_am_driver():
-					c_driver.rpc_id(1, co_tank.stick_drive, _my_head_rel(),
+					c_driver.rpc_id(1, _my_drive_input(co_tank), _my_head_rel(),
 						_my_hand_rel(true), _my_hand_rel(false), _my_move_flags())
 				else:
 					c_gunner.rpc_id(1, co_tank.effective_turret_input(), _my_head_rel(),
@@ -717,7 +732,7 @@ func _relay_send_snapshot() -> void:
 			if i_am_driver():
 				_relay_send({"type": "state", "s": {
 					"k": "driver",
-					"in": _v2(co_tank.stick_drive),
+					"in": _v2(_my_drive_input(co_tank)),
 					"head": _t3(_my_head_rel()),
 					"hl": _t3(_my_hand_rel(true)),
 					"hr": _t3(_my_hand_rel(false)),
@@ -740,24 +755,8 @@ func _coop_snap_dict() -> Dictionary:
 	# co-op is invariantly tank-only -- see the matching cast note in _process().
 	var co_tank: PlayerTank = tank
 	var enemies: Array = []
-	for grp in ["enemies", "planes"]:
-		for n in get_tree().get_nodes_in_group(grp):
-			if not n is Node3D:
-				continue
-			var type := 0
-			var aux := 0.0
-			if n is EnemyTank:
-				type = 0
-				aux = n.turret.rotation.y
-			elif n is EnemyPlane:
-				type = 1
-			elif n is EnemyLight.Jeep:
-				type = 2
-			elif n is EnemyLight.Gunner:
-				type = 3
-			elif n is EnemyLight.Mortar:
-				type = 4
-			enemies.append([type, n.get_instance_id(), _t3(n.global_transform), aux])
+	for e in _enemy_list():
+		enemies.append([e[0], e[1], _t3(e[2]), e[3]])
 	return {
 		"k": "coop",
 		"t": _t3(co_tank.global_transform), "ty": co_tank.turret.rotation.y, "ge": co_tank.gun_elev,
@@ -911,12 +910,17 @@ func _send_coop_snap() -> void:
 	var head := _my_head_rel()
 	if head != Transform3D():
 		s_driver_head.rpc(head, _my_hand_rel(true), _my_hand_rel(false), _my_move_flags())
-	var enemies: Array = []
+	s_coop_snap.rpc(co_tank.global_transform, co_tank.turret.rotation.y, co_tank.gun_elev,
+		Game.hp, co_tank.ammo, co_tank.rockets_left, co_tank.loaded, co_tank.engine_on, Game.wave, Game.score, _enemy_list())
+
+# [type, id, transform, turret yaw] per live AI unit. Only units the replica
+# pool can draw: the NPCs share the "enemies" group and used to reach the guest
+# as enemy tanks, and so did warships.
+func _enemy_list() -> Array:
+	var out: Array = []
 	for grp in ["enemies", "planes"]:
 		for n in get_tree().get_nodes_in_group(grp):
-			if not n is Node3D:
-				continue
-			var type := 0
+			var type := -1
 			var aux := 0.0
 			if n is EnemyTank:
 				type = 0
@@ -929,9 +933,11 @@ func _send_coop_snap() -> void:
 				type = 3
 			elif n is EnemyLight.Mortar:
 				type = 4
-			enemies.append([type, n.get_instance_id(), n.global_transform, aux])
-	s_coop_snap.rpc(co_tank.global_transform, co_tank.turret.rotation.y, co_tank.gun_elev,
-		Game.hp, co_tank.ammo, co_tank.rockets_left, co_tank.loaded, co_tank.engine_on, Game.wave, Game.score, enemies)
+			elif n is EnemyShip:
+				type = 5
+			if type >= 0 and _live(n):
+				out.append([type, n.get_instance_id(), n.global_transform, aux])
+	return out
 
 @rpc("any_peer", "unreliable_ordered")
 func c_gunner(input: Vector2, head_rel := Transform3D(), hand_l_rel := Transform3D(),
@@ -947,6 +953,11 @@ func c_gunner(input: Vector2, head_rel := Transform3D(), hand_l_rel := Transform
 func c_driver(drive: Vector2, head_rel := Transform3D(), hand_l_rel := Transform3D(),
 		hand_r_rel := Transform3D(), move_flags := 0) -> void:
 	driver_input = drive
+	# the guest's own starter switch only reaches its mirror tank
+	var co_tank := _coop_tank()
+	if hosting and co_tank and drive.length() > 0.5 and not co_tank.engine_on \
+			and not co_tank.starting and Game.alive:
+		co_tank.quick_start()
 	if head_rel != Transform3D():
 		_apply_crew_avatar(head_rel, hand_l_rel, hand_r_rel, move_flags)
 
@@ -966,8 +977,12 @@ func c_event(kind: String) -> void:
 		"rockets":
 			co_tank.rockets_armed = true
 			co_tank.fire_rockets()
+		"restart":
+			if not Game.alive:
+				Game.restart()
 
 var _snap_seen := false
+var _applying_snapshot := false   # a restart the host told us about, not ours
 
 @rpc("authority", "unreliable_ordered")
 func s_coop_snap(tank_t: Transform3D, turret_y: float, gun_e: float, hp: float,
@@ -991,7 +1006,9 @@ func s_coop_snap(tank_t: Transform3D, turret_y: float, gun_e: float, hp: float,
 		Game.game_over.emit()
 	elif hp > 0.0 and not Game.alive:
 		Game.alive = true
+		_applying_snapshot = true
 		Game.game_restarted.emit()
+		_applying_snapshot = false
 	if replicas:
 		replicas.apply(enemies)
 
@@ -1087,6 +1104,10 @@ static func _live(n) -> bool:
 func _on_game_restarted() -> void:
 	if Game.mode == Game.Mode.VERSUS and active() and _live(tank):
 		_after_versus_respawn.call_deferred()
+	elif Game.mode == Game.Mode.COOP and client and not _applying_snapshot and _live(tank):
+		# the gunner pulled the restart handle: only the host's restart counts
+		# (the host ignores this unless the tank really is destroyed)
+		send_client_event("restart")
 
 # After the vehicle's own respawn and EnemyManager's restart, which wipes the
 # "enemies" group -- opponent replica included (it vanished for good after your
@@ -1603,6 +1624,7 @@ class ReplicaPool:
 			seen[id] = true
 			if not _nodes.has(id):
 				_nodes[id] = _spawn(type)
+				_nodes[id].root.global_transform = t
 			var n: Dictionary = _nodes[id]
 			n.root.set_meta("target", t)
 			if n.turret:
@@ -1657,5 +1679,10 @@ class ReplicaPool:
 				EnemyLight.Mortar._build()
 				var m := MeshInstance3D.new()
 				m.mesh = EnemyLight.Mortar._mesh
+				root.add_child(m)
+			5:
+				EnemyShip._build()
+				var m := MeshInstance3D.new()
+				m.mesh = EnemyShip._mesh
 				root.add_child(m)
 		return {"root": root, "turret": turret, "type": type}
