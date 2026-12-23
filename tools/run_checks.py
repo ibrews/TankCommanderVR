@@ -17,7 +17,7 @@ import subprocess
 import sys
 import time
 
-# name -> (scene, user args, timeout seconds)
+# name -> (script, scene, user args, timeout seconds)
 CHECKS = {
     "smoke": ("tools/xr_interaction_smoke.gd", "scenes/xr_interaction_smoke.tscn", [], 120),
     "controls": ("tools/control_regression.gd", "scenes/control_regression.tscn", [], 120),
@@ -26,6 +26,10 @@ CHECKS = {
     "ui": ("tools/ui_regression.gd", "tools/ui_regression.tscn", [], 360),
     "chaos": ("tools/chaos_soak.gd", "tools/chaos_soak.tscn", [], 1500),
 }
+
+# Engine arguments for checks that need them. A fixed frame step makes the chaos
+# soak replayable from its seed and lets it run faster than real time.
+ENGINE_ARGS = {"chaos": ["--fixed-fps", "60"]}
 
 # Lines that mean the game's own code broke.
 BAD = re.compile(r"SCRIPT ERROR|Parse Error|Assertion failed|Invalid (get|set|call|access)|"
@@ -78,7 +82,8 @@ def main():
                    TCVR_RELAY_URL="ws://127.0.0.1:9/ws", TCVR_LOG_URL="http://127.0.0.1:9/logs")
         # --xr-mode off: otherwise Godot blocks on whatever OpenXR runtime the
         # machine has active when no headset is connected.
-        cmd = [args.godot, "--headless", "--xr-mode", "off", "--path", str(project), scene]
+        cmd = [args.godot, "--headless", "--xr-mode", "off", *ENGINE_ARGS.get(name, []),
+               "--path", str(project), scene]
         if user_args:
             cmd += ["--"] + user_args
         log = out / f"{name}.log"
