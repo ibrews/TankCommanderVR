@@ -310,8 +310,9 @@ func _physics_process(delta: float) -> void:
 	var flat := Vector2(global_position.x, global_position.z)
 	if flat.length() > 300.0:
 		var back := -flat.normalized()
-		var want := atan2(back.x, back.y)
-		basis = basis.slerp(Basis(Vector3.UP, PI - want), clampf(delta, 0, 1)).orthonormalized()
+		# yaw whose forward (-basis.z) is `back`
+		var want := atan2(-back.x, -back.y)
+		basis = basis.slerp(Basis(Vector3.UP, want), clampf(delta, 0, 1)).orthonormalized()
 	global_position.y = minf(global_position.y, 160.0)
 	# ground contact
 	var gh := terrain.height(global_position.x, global_position.z)
