@@ -32,6 +32,7 @@ const SNAP_HZ := 15.0
 const RELAY_URL := "wss://tank-commander.alexcoulombe.workers.dev/ws"
 const RELAY_ROOM := "main"                 # always-on fallback room
 const LAN_SEARCH_TIMEOUT := 4.0            # give the LAN beacon this long, then relay
+const LAN_CONNECT_TIMEOUT := 8.0           # beacon heard but ENet never connects
 const RECONNECT_MAX := 6                   # attempts before giving up
 const RECONNECT_CAP := 15.0                # backoff ceiling (s)
 
@@ -60,6 +61,8 @@ var _reconnect_at := 0.0                   # seconds until next reconnect try
 var _reconnect_left := 0                   # attempts remaining
 var _relay_want_open := false              # true while we intend to stay connected
 var _relay_cfg := {}                       # {mode,level,diff} chosen at connect time
+var _join_cfg := {}                        # the LAN host's level, from its beacon
+var _connect_t := 0.0                      # LAN guest: countdown for the ENet connect
 
 var tank: Node3D = null              # coop tank (both sides, always PlayerTank) / my vehicle (versus, any type exposing get_aim_yaw_pitch())
 var replicas: ReplicaPool = null     # client: enemy visuals
@@ -94,11 +97,49 @@ func _ready() -> void:
 	# active, see host()/leave()); the client fires once it's fully connected
 	# to the server. Both send v_hello (any_peer, reliable) so each side learns
 	# the other's display name and current team assignment.
+	# Connected once for the app's lifetime: per-join CONNECT_ONE_SHOT lambdas
+	# survived a failed connect and fired again on the next one.
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
+	multiplayer.connection_failed.connect(func(): _lan_join_failed.call_deferred())
+	multiplayer.server_disconnected.connect(func(): _end_lan_session.call_deferred(_peer))
 
 func _on_connected_to_server() -> void:
-	if client:
-		_send_hello()
+	if not client:
+		return
+	_connect_t = 0.0
+	_peer_up = true      # has_player(): without this a LAN guest could not swap seats
+	_send_hello()
+	join_found.emit(_join_cfg)
+
+# The beacon reached us but ENet never connected (router client isolation, or
+# the host went away meanwhile): try the online room instead of sitting half
+# joined with client=true.
+func _lan_join_failed() -> void:
+	if not (client and _transport == Transport.ENET) or _peer_up:
+		return
+	print("[net] LAN join failed; trying the online room")
+	leave()
+	_start_relay()
+
+func _end_lan_session(lost: ENetMultiplayerPeer) -> void:
+	if client and _peer == lost:
+		_end_session("host left — session ended")
+
+# A session ended that the player did not ask to end. A guest's world is only a
+# mirror of the host's and cannot carry on, so it goes back to the hangar; either
+# way the reason is written on the board.
+func _end_session(reason: String) -> void:
+	var was_guest := client
+	print("[net] session ended: ", reason)
+	leave()
+	var m = get_tree().get_first_node_in_group("main")
+	if m == null:
+		return
+	if was_guest and Game.state == Game.GState.PLAYING:
+		Game.set_paused(false)   # takes the pause board down with it
+		m.to_menu()
+	if is_instance_valid(m.menu):
+		m.menu.set_status(reason)
 
 func _send_hello() -> void:
 	if Game.display_name == "":
@@ -172,6 +213,8 @@ func leave() -> void:
 	_relay_roster.clear()
 	_reconnect_left = 0
 	_relay_cfg = {}
+	_join_cfg = {}
+	_connect_t = 0.0
 	_transport = Transport.NONE
 	hosting = false
 	client = false
@@ -307,9 +350,7 @@ func _relay_schedule_reconnect() -> void:
 	if not _relay_want_open:
 		return
 	if _reconnect_left <= 0:
-		relay_status.emit("connection lost")
-		print("[net] relay gave up after reconnects")
-		leave()
+		_end_session("connection lost — couldn't reach the online room")
 		return
 	var attempt := RECONNECT_MAX - _reconnect_left
 	_reconnect_at = minf(RECONNECT_CAP, pow(2.0, attempt))
@@ -329,7 +370,7 @@ func _process(delta: float) -> void:
 		_beacon_t -= delta
 		if _beacon_t <= 0.0:
 			_beacon_t = 1.0
-			var msg := "TCVR|%d|%s|%d" % [Game.mode, Game.level_id, Game.difficulty]
+			var msg := "TCVR|%d|%s|%d|%s" % [Game.mode, Game.level_id, Game.difficulty, Game.mutator]
 			_beacon.put_packet(msg.to_utf8_buffer())
 		# no LAN joiner within the window -> also become a relay host, so a
 		# remote joiner (different network, or the relay's persistent "main"
@@ -352,23 +393,30 @@ func _process(delta: float) -> void:
 				_beacon = null
 			_start_relay({"mode": Game.mode, "level": Game.level_id, "diff": Game.difficulty})
 			return
+	if _connect_t > 0.0:
+		_connect_t -= delta
+		if _connect_t <= 0.0:
+			_lan_join_failed()
 	# join search
 	if searching and _listen and _listen.get_available_packet_count() > 0:
 		var pkt := _listen.get_packet().get_string_from_utf8()
 		var ip := _listen.get_packet_ip()
-		if pkt.begins_with("TCVR|"):
-			var parts := pkt.split("|")
+		var parts := pkt.split("|")
+		if parts[0] == "TCVR" and parts.size() >= 4:
 			searching = false
 			_listen.close()
 			_listen = null
 			_peer = ENetMultiplayerPeer.new()
-			_peer.create_client(ip, _port)
-			multiplayer.multiplayer_peer = _peer
-			client = true
-			print("[net] joining host at ", ip)
-			multiplayer.connected_to_server.connect(func():
-				join_found.emit({"mode": int(parts[1]), "level": parts[2], "diff": int(parts[3])}),
-				CONNECT_ONE_SHOT)
+			if _peer.create_client(ip, _port) != OK:
+				_peer = null
+				_start_relay()
+			else:
+				multiplayer.multiplayer_peer = _peer
+				client = true
+				_join_cfg = {"mode": int(parts[1]), "level": parts[2], "diff": int(parts[3]),
+					"mutator": parts[4] if parts.size() > 4 else ""}
+				_connect_t = LAN_CONNECT_TIMEOUT
+				print("[net] joining host at ", ip)
 	# no LAN host within the window -> fall through to the online relay room
 	if searching:
 		_search_t -= delta
@@ -392,7 +440,7 @@ func _process(delta: float) -> void:
 				var aim: Vector2 = tank.get_aim_yaw_pitch()
 				s_versus_state.rpc(tank.global_transform, aim.x, aim.y,
 					_my_head_rel(), _my_hand_rel(true), _my_hand_rel(false), _my_move_flags())
-		elif client and tank:
+		elif client and tank and has_player():
 			if Game.mode == Game.Mode.COOP and _coop_tank():
 				var co_tank := _coop_tank()
 				# stream whichever station this client currently holds; the host
@@ -421,7 +469,9 @@ func _relay_process(delta: float) -> void:
 	_relay.poll()
 	var st := _relay.get_ready_state()
 	if st == WebSocketPeer.STATE_OPEN:
-		while _relay.get_available_packet_count() > 0:
+		# a handled message may close the session ('full', 'host_left') and drop
+		# _relay mid-loop
+		while _relay != null and _relay.get_available_packet_count() > 0:
 			_relay_recv(_relay.get_packet())
 	elif st == WebSocketPeer.STATE_CLOSED:
 		# unexpected drop while we still want to be connected -> backoff retry
@@ -458,11 +508,8 @@ func _relay_recv(bytes: PackedByteArray) -> void:
 			# cleanly instead of leaving a permanently frozen game.
 			if active() and Game.state == Game.GState.PLAYING \
 					and hosting != bool(env.get("host", false)):
-				relay_status.emit("host changed — session ended")
 				push_warning("[net] relay role flipped mid-game; returning to menu")
-				var m_flip = get_tree().get_first_node_in_group("main")
-				if m_flip:
-					m_flip.call_deferred("to_menu")
+				_end_session("host changed — session ended")
 				return
 			_relay_id = str(env.get("id", ""))
 			_relay_host = bool(env.get("host", false))
@@ -501,17 +548,12 @@ func _relay_recv(bytes: PackedByteArray) -> void:
 		"full":
 			# Worker capped the room at 2 (see worker.js) — stop retrying, the
 			# session is genuinely unavailable, not flaky.
-			relay_status.emit("online room is full — try again later")
-			_relay_want_open = false
-			leave()
+			_end_session("online room is full — try again later")
 		"host_left":
 			# Sim authority is gone; no safe mid-session re-election (see the
 			# welcome role-flip guard above). End cleanly.
-			if Game.state == Game.GState.PLAYING:
-				relay_status.emit("host left — session ended")
-				var m_hl = get_tree().get_first_node_in_group("main")
-				if m_hl:
-					m_hl.call_deferred("to_menu")
+			if client:
+				_end_session("host left — session ended")
 		"hello":
 			v_hello(str(env.get("name", "")), int(env.get("team", 0)),
 				bool(env.get("tmode", false)), str(env.get("vehicle", "tank")))
@@ -829,6 +871,8 @@ func broadcast_shot(kind: int, pos: Vector3, vel: Vector3) -> void:
 # Client gunner -> host, applied to the authoritative tank (fire/breech/rockets).
 # Wrapper so player_tank.gd stays transport-agnostic (was c_event.rpc_id(1,...)).
 func send_client_event(kind: String) -> void:
+	if not has_player():
+		return
 	if _transport == Transport.RELAY:
 		_relay_send({"type": "evt", "e": "c_event", "kind": kind, "echo": false})
 	else:
