@@ -228,7 +228,8 @@ func _frames_(n: int, check_every := 6) -> void:
 			_check()
 
 func _secs(s: float) -> void:
-	await _frames_(maxi(int(s * 60.0), 1))
+	# the project runs physics at 72 Hz, so never assume 60
+	await _frames_(maxi(int(s * Engine.physics_ticks_per_second), 1))
 
 # ---------------------------------------------------------------- controller input
 func _set_input(side: String, name_: String, v: Variant) -> void:
@@ -362,7 +363,8 @@ func _check() -> void:
 			_violate("state", "on foot with a disabled body")
 		var apart := rig.camera.global_position - crew.global_position
 		if Vector2(apart.x, apart.z).length() > 2.0:
-			_violate("state", "walking body is %.0fm away from the player's head" % Vector2(apart.x, apart.z).length())
+			_violate("state", "walking body is %.0fm away from the player's head (body %s head %s origin %s)" % [
+				Vector2(apart.x, apart.z).length(), crew.global_position, rig.camera.global_position, rig.global_position])
 		if rig.tank != null:
 			_violate("state", "on foot but rig still bound to a vehicle")
 	else:
@@ -651,7 +653,9 @@ func _a_pickup() -> void:
 		return
 	var props := []
 	for c in main_inst.world.get_children():
-		if c is XRToolsPickable and not c.is_queued_for_deletion():
+		# (a prop already under the map is out of reach for a real player too)
+		if c is XRToolsPickable and not c.is_queued_for_deletion() \
+				and c.global_position.y > main_inst.terrain.height(c.global_position.x, c.global_position.z) - 3.0:
 			props.append(c)
 	if props.is_empty():
 		return
@@ -732,7 +736,8 @@ func _a_death() -> void:
 		_:
 			await _secs(4.5)
 			if not Game.alive and Game.state != Game.GState.MENU:
-				_violate("state", "dead in SOLO but never returned to the menu")
+				_violate("state", "dead in SOLO but never returned to the menu (paused=%s alive=%s state=%s mode=%s serial=%s)" % [
+					Game.paused, Game.alive, Game.state, Game.mode, main_inst._mission_serial])
 	await _secs(0.3)
 
 func _a_waves() -> void:
