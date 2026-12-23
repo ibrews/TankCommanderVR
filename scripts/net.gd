@@ -36,6 +36,7 @@ const LAN_CONNECT_TIMEOUT := 8.0           # beacon heard but ENet never connect
 const SESSION_WAIT := 8.0                  # online guest: the host must say what to load
 const STANDBY_RETRY := 15.0                # host: how often to try the online room again
 const CLOSE_ROOM_FULL := 4001              # worker.js's close code for a third player
+const RELAY_CONNECT_TIMEOUT := 8.0         # Godot can sit in CONNECTING for ever
 const RECONNECT_MAX := 6                   # attempts before giving up
 const RECONNECT_CAP := 15.0                # backoff ceiling (s)
 
@@ -63,6 +64,7 @@ var _standby_t := 0.0                      # host: countdown before (re)joining 
 var _awaiting_session := false             # online guest: in the room, level not yet known
 var _await_t := 0.0
 var _peer_kind := ""                       # snapshot kind seen while waiting (older host)
+var _open_t := 0.0                         # countdown for the socket to open
 var _reconnect_at := 0.0                   # seconds until next reconnect try
 var _reconnect_left := 0                   # attempts remaining
 var _relay_want_open := false              # true while we intend to stay connected
@@ -357,7 +359,7 @@ func _standby_process(delta: float) -> void:
 		return
 	_relay.poll()
 	_relay_pump()
-	if _relay and _relay.get_ready_state() == WebSocketPeer.STATE_CLOSED:
+	if _relay and (_relay.get_ready_state() == WebSocketPeer.STATE_CLOSED or _open_timed_out(delta)):
 		_close_relay()     # includes 'room full': two others are playing there
 
 func _standby_recv(env: Dictionary) -> void:
@@ -415,6 +417,7 @@ func _start_relay() -> void:
 
 func _relay_open() -> void:
 	_relay = WebSocketPeer.new()
+	_open_t = RELAY_CONNECT_TIMEOUT
 	# Tests set TCVR_RELAY_URL so they never join the live room players use.
 	var base := OS.get_environment("TCVR_RELAY_URL")
 	var url := "%s/%s" % [base if base != "" else RELAY_URL, RELAY_ROOM]
@@ -538,7 +541,7 @@ func _relay_process(delta: float) -> void:
 	if _relay == null:
 		return
 	var st := _relay.get_ready_state()
-	if st == WebSocketPeer.STATE_CLOSED:
+	if st == WebSocketPeer.STATE_CLOSED or _open_timed_out(delta):
 		# The worker sends 'full' and closes in one go, and Godot drops unread
 		# packets on close, so the close code is what actually reaches us.
 		if _relay.get_close_code() == CLOSE_ROOM_FULL:
@@ -651,6 +654,12 @@ func _relay_recv(bytes: PackedByteArray) -> void:
 			_relay_apply_evt(env)
 		_:
 			pass
+
+func _open_timed_out(delta: float) -> bool:
+	if _relay.get_ready_state() != WebSocketPeer.STATE_CONNECTING:
+		return false
+	_open_t -= delta
+	return _open_t <= 0.0
 
 # Worker capped the room at 2 (see worker.js). A reconnecting guest may just be
 # seeing its own dead socket, so it keeps trying; anyone else gives up.
