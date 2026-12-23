@@ -33,6 +33,8 @@ const RELAY_URL := "wss://tank-commander.alexcoulombe.workers.dev/ws"
 const RELAY_ROOM := "main"                 # always-on fallback room
 const LAN_SEARCH_TIMEOUT := 4.0            # give the LAN beacon this long, then relay
 const LAN_CONNECT_TIMEOUT := 8.0           # beacon heard but ENet never connects
+const SESSION_WAIT := 8.0                  # online guest: the host must say what to load
+const STANDBY_RETRY := 15.0                # host: how often to try the online room again
 const RECONNECT_MAX := 6                   # attempts before giving up
 const RECONNECT_CAP := 15.0                # backoff ceiling (s)
 
@@ -56,11 +58,13 @@ var _relay_id := ""                        # our id from 'welcome'
 var _relay_host := false                   # are WE the relay room's host?
 var _relay_roster := {}                    # id -> color, for has_player()
 var _search_t := 0.0                       # LAN-beacon countdown before relay
-var _host_relay_t := 0.0                   # host: LAN-wait countdown before ALSO opening the relay
+var _standby_t := 0.0                      # host: countdown before (re)joining the online room
+var _awaiting_session := false             # online guest: in the room, level not yet known
+var _await_t := 0.0
+var _peer_kind := ""                       # snapshot kind seen while waiting (older host)
 var _reconnect_at := 0.0                   # seconds until next reconnect try
 var _reconnect_left := 0                   # attempts remaining
 var _relay_want_open := false              # true while we intend to stay connected
-var _relay_cfg := {}                       # {mode,level,diff} chosen at connect time
 var _join_cfg := {}                        # the LAN host's level, from its beacon
 var _connect_t := 0.0                      # LAN guest: countdown for the ENet connect
 
@@ -193,37 +197,17 @@ func has_player() -> bool:
 	return _peer_up
 
 func leave() -> void:
-	# Drop the connect/disconnect handlers so the next host() doesn't stack a
-	# second connection (they're re-added there). connected_to_server on the
-	# client is CONNECT_ONE_SHOT, so it cleans itself up.
-	if multiplayer.peer_connected.is_connected(_on_peer_connected):
-		multiplayer.peer_connected.disconnect(_on_peer_connected)
-	if multiplayer.peer_disconnected.is_connected(_on_peer_disconnected):
-		multiplayer.peer_disconnected.disconnect(_on_peer_disconnected)
-	if _peer:
-		_peer.close()
-		_peer = null
-	multiplayer.multiplayer_peer = null
-	_relay_want_open = false
-	if _relay:
-		_relay.close()
-		_relay = null
-	_relay_id = ""
-	_relay_host = false
-	_relay_roster.clear()
-	_reconnect_left = 0
-	_relay_cfg = {}
+	_close_lan_host()
+	_close_relay()
+	_awaiting_session = false
+	_peer_kind = ""
 	_join_cfg = {}
 	_connect_t = 0.0
 	_transport = Transport.NONE
 	hosting = false
 	client = false
 	searching = false
-	_peer_up = false
 	_snap_seen = false
-	if _beacon:
-		_beacon.close()
-		_beacon = null
 	if _listen:
 		_listen.close()
 		_listen = null
@@ -252,15 +236,28 @@ func leave() -> void:
 	Game.peer_vehicle = ""
 	_name_billboards.clear()
 
+# A host is reachable two ways at once: it listens and beacons on the local
+# network for as long as it has no guest, and after a few seconds also parks a
+# second socket in the online room. Whichever guest arrives first takes the
+# seat and the other path closes. (The old hand-over shut the LAN server after
+# 4 s, so a friend on the same Wi-Fi who pressed JOIN later could not find it.)
 func host() -> void:
 	leave()
+	hosting = true
+	_standby_t = LAN_SEARCH_TIMEOUT
+	_open_lan_host()
+
+func _open_lan_host() -> void:
 	_transport = Transport.ENET
 	_peer = ENetMultiplayerPeer.new()
 	if _lan_addr != "":
 		_peer.set_bind_ip(_lan_addr)
-	_peer.create_server(_port, 1)
+	if _peer.create_server(_port, 1) != OK:
+		push_warning("[net] cannot listen on :%d; online only" % _port)
+		_peer = null
+		_standby_t = 0.0
+		return
 	multiplayer.multiplayer_peer = _peer
-	hosting = true
 	# Own the connect/disconnect edges instead of polling get_peers() in
 	# _process: the host must NOT emit any snapshot until ENet says the peer
 	# is really up, and must stop the instant it drops (an .rpc() into a
@@ -272,42 +269,125 @@ func host() -> void:
 	_beacon.set_broadcast_enabled(true)
 	_beacon.set_dest_address(_lan_addr if _lan_addr != "" else "255.255.255.255", _bcast_port)
 	print("[net] hosting on :%d, beaconing" % _port)
-	# If nobody joins over LAN within the window, ALSO open the relay as
-	# host — previously host() was ENet/LAN-only with no relay fallback of
-	# its own (only search()/join had one), so a host + a remote joiner on a
-	# different network could never actually meet, even via the "always-on"
-	# relay room (Alex, live report 2026-07-06: "can't get into a game...
-	# whether we both try to join the cloudflare server or one of us hosts
-	# and the other tries to join"). Mirrors search()'s own LAN-then-relay
-	# pattern. See _process() for the actual fallback trigger.
-	_host_relay_t = LAN_SEARCH_TIMEOUT
+
+func _close_lan_host() -> void:
+	if multiplayer.peer_connected.is_connected(_on_peer_connected):
+		multiplayer.peer_connected.disconnect(_on_peer_connected)
+	if multiplayer.peer_disconnected.is_connected(_on_peer_disconnected):
+		multiplayer.peer_disconnected.disconnect(_on_peer_disconnected)
+	if _peer:
+		_peer.close()
+		_peer = null
+	multiplayer.multiplayer_peer = null
+	_peer_up = false
+	if _beacon:
+		_beacon.close()
+		_beacon = null
+
+func _close_relay() -> void:
+	_relay_want_open = false
+	if _relay:
+		_relay.close()
+		_relay = null
+	_relay_id = ""
+	_relay_host = false
+	_relay_roster.clear()
+	_reconnect_left = 0
 
 func _on_peer_connected(id: int) -> void:
-	# Fresh session state so a re-joiner doesn't inherit the last gunner's
-	# aim or a stale crew avatar built against the previous connection.
 	_peer_up = true
-	_snap_seen = false
-	gunner_input = Vector2.ZERO
-	gunner_mg_held = false
-	# Seats back to default too: a guest who dropped mid-swap and rejoins
-	# builds its fresh setup_coop() with driver_is_host=true — if the host
-	# kept the stale swapped value the two sides would silently hold INVERTED
-	# seat beliefs (both-think-they're-gunner deadlock, 2026-07-16 MP audit).
-	driver_is_host = true
-	driver_input = Vector2.ZERO
-	_apply_seat_roles()
+	_close_relay()     # a Wi-Fi guest has the seat: leave the online room
 	print("[net] peer %d connected" % id)
-	_send_hello()
+	_on_guest_joined()
 
 func _on_peer_disconnected(id: int) -> void:
 	_peer_up = false
-	# Don't let the ghost keep driving: if the guest held the driver seat and
-	# dropped while pushing forward, driver_input would stay latched and the
-	# unmanned tank would drive itself forever (2026-07-16 MP audit).
-	driver_input = Vector2.ZERO
+	print("[net] peer %d disconnected" % id)
+	_drop_guest()
+	_standby_t = LAN_SEARCH_TIMEOUT
+
+# Seats and crew inputs back to default. Both sides do this whenever the pairing
+# changes, or they can end up holding opposite beliefs about who drives.
+func _reset_crew() -> void:
+	_snap_seen = false
 	gunner_input = Vector2.ZERO
 	gunner_mg_held = false
-	print("[net] peer %d disconnected" % id)
+	driver_input = Vector2.ZERO
+	driver_is_host = true
+	_apply_seat_roles()
+
+# Host: somebody just took the second seat (either transport).
+func _on_guest_joined() -> void:
+	_reset_crew()
+	# The round clock and score belong to the pairing. It was running (or had
+	# already expired, ending the round on arrival) while the host waited alone.
+	if Game.state == Game.GState.PLAYING:
+		Game.start_round(Game.round_len)
+		_broadcast_round(Game.round_left, true, Game.team_mode, 0, 0)
+	_send_hello()
+	if _transport == Transport.RELAY:
+		# the beacon tells a Wi-Fi guest what to load; this is how an online one learns
+		_relay_send({"type": "evt", "e": "s_session", "mode": Game.mode, "level": Game.level_id,
+			"diff": Game.difficulty, "mut": Game.mutator, "join": true, "echo": false})
+
+# Host: the guest is gone. Don't let the ghost keep the driver seat, a latched
+# stick, a crew body or a target standing in the arena.
+func _drop_guest() -> void:
+	_reset_crew()
+	if is_instance_valid(_crew_avatar):
+		_crew_avatar.queue_free()
+	_crew_avatar = null
+	if is_instance_valid(remote_vehicle):
+		remote_vehicle.queue_free()
+	remote_vehicle = null
+	Game.peer_name = ""
+	Game.peer_vehicle = ""
+	_refresh_name_billboards()
+
+# ----------------------------------------------- host: parked in the online room
+func _standby_process(delta: float) -> void:
+	if _relay == null:
+		if _peer_up:
+			return
+		_standby_t -= delta
+		if _standby_t <= 0.0:
+			_standby_t = STANDBY_RETRY
+			_relay_open()
+		return
+	_relay.poll()
+	_relay_pump()
+	if _relay and _relay.get_ready_state() == WebSocketPeer.STATE_CLOSED:
+		_close_relay()
+
+func _standby_recv(env: Dictionary) -> void:
+	match env.get("type", ""):
+		"welcome":
+			if bool(env.get("host", false)):
+				_relay_id = str(env.get("id", ""))
+				_relay_host = true
+				print("[net] also waiting in the online room")
+			else:
+				# Somebody else's game is in there. Never turn a running host
+				# into their guest (that threw the player out of their level).
+				print("[net] online room already hosted; staying on Wi-Fi")
+				relay_status.emit("online room is taken — same-Wi-Fi friends can still join")
+				_close_relay()
+		"full":
+			_close_relay()
+		"hello":
+			# only a real guest says hello; a bare 'join' can be another host
+			# checking whether the room is free
+			_close_lan_host()
+			_transport = Transport.RELAY
+			_relay_want_open = true
+			_reconnect_left = RECONNECT_MAX
+			_relay_roster = {str(env.get("byId", "")): env.get("byColor", 0)}
+			_on_guest_joined()
+			_relay_hello(env)
+
+func _relay_hello(env: Dictionary) -> void:
+	v_hello(str(env.get("name", "")), int(env.get("team", 0)),
+		bool(env.get("tmode", false)), str(env.get("vehicle", "tank")))
 
 func search() -> void:
 	leave()
@@ -320,14 +400,13 @@ func search() -> void:
 # =============================================================== RELAY FALLBACK
 # Reached when search()'s LAN beacon-listen window elapses with no host found.
 # We join the shared room; the worker's 'welcome' tells us if we're host.
-func _start_relay(cfg := {}) -> void:
+func _start_relay() -> void:
 	# tear the LAN listen down but keep the join_found contract alive
 	if _listen:
 		_listen.close()
 		_listen = null
 	searching = false
 	_transport = Transport.RELAY
-	_relay_cfg = cfg
 	_relay_want_open = true
 	_reconnect_left = RECONNECT_MAX
 	relay_status.emit("connecting to online room...")
@@ -365,34 +444,15 @@ func _relay_send(msg: Dictionary) -> void:
 	_relay.put_packet(JSON.stringify(msg).to_utf8_buffer())
 
 func _process(delta: float) -> void:
-	# host beacon (until someone joins)
-	if hosting and _transport == Transport.ENET and _beacon and not has_player():
-		_beacon_t -= delta
-		if _beacon_t <= 0.0:
-			_beacon_t = 1.0
-			var msg := "TCVR|%d|%s|%d|%s" % [Game.mode, Game.level_id, Game.difficulty, Game.mutator]
-			_beacon.put_packet(msg.to_utf8_buffer())
-		# no LAN joiner within the window -> also become a relay host, so a
-		# remote joiner (different network, or the relay's persistent "main"
-		# room) can still find this session. Tears down the ENet-only pieces
-		# directly (NOT leave() -- that would also clear `hosting` and the
-		# rest of the session state this same call is trying to preserve).
-		_host_relay_t -= delta
-		if _host_relay_t <= 0.0:
-			print("[net] no LAN joiner; also opening relay as host")
-			if multiplayer.peer_connected.is_connected(_on_peer_connected):
-				multiplayer.peer_connected.disconnect(_on_peer_connected)
-			if multiplayer.peer_disconnected.is_connected(_on_peer_disconnected):
-				multiplayer.peer_disconnected.disconnect(_on_peer_disconnected)
-			if _peer:
-				_peer.close()
-				_peer = null
-			multiplayer.multiplayer_peer = null
-			if _beacon:
-				_beacon.close()
-				_beacon = null
-			_start_relay({"mode": Game.mode, "level": Game.level_id, "diff": Game.difficulty})
-			return
+	# host beacon (until someone joins), plus the parked online socket
+	if hosting and _transport == Transport.ENET:
+		if _beacon and not has_player():
+			_beacon_t -= delta
+			if _beacon_t <= 0.0:
+				_beacon_t = 1.0
+				var msg := "TCVR|%d|%s|%d|%s" % [Game.mode, Game.level_id, Game.difficulty, Game.mutator]
+				_beacon.put_packet(msg.to_utf8_buffer())
+		_standby_process(delta)
 	if _connect_t > 0.0:
 		_connect_t -= delta
 		if _connect_t <= 0.0:
@@ -412,6 +472,7 @@ func _process(delta: float) -> void:
 				_start_relay()
 			else:
 				multiplayer.multiplayer_peer = _peer
+				_transport = Transport.ENET
 				client = true
 				_join_cfg = {"mode": int(parts[1]), "level": parts[2], "diff": int(parts[3]),
 					"mutator": parts[4] if parts.size() > 4 else ""}
@@ -466,14 +527,29 @@ func _relay_process(delta: float) -> void:
 		if _reconnect_at <= 0.0:
 			_relay_open()
 		return
+	if _awaiting_session:
+		_await_t -= delta
+		if _await_t <= 0.0:
+			_session_wait_over()
+			return
 	_relay.poll()
+	# read before looking at the state: the worker sends 'full' and closes in
+	# one go, and reading only while OPEN lost it (the third player retried
+	# forever with no explanation)
+	_relay_pump()
+	if _relay == null:
+		return
 	var st := _relay.get_ready_state()
-	if st == WebSocketPeer.STATE_OPEN:
-		# a handled message may close the session ('full', 'host_left') and drop
-		# _relay mid-loop
-		while _relay != null and _relay.get_available_packet_count() > 0:
-			_relay_recv(_relay.get_packet())
-	elif st == WebSocketPeer.STATE_CLOSED:
+	if st == WebSocketPeer.STATE_CLOSED:
+		if hosting:
+			# Our own link dropped; the worker tells the guest 'host_left'. Keep
+			# playing, listen on Wi-Fi again and go back to the online room.
+			print("[net] relay link lost; still hosting")
+			_close_relay()
+			_drop_guest()
+			_standby_t = 1.0
+			_open_lan_host()
+			return
 		# unexpected drop while we still want to be connected -> backoff retry
 		if _relay_want_open:
 			_relay_roster.clear()
@@ -490,6 +566,12 @@ func _relay_process(delta: float) -> void:
 		_relay_send_snapshot()
 
 # ------------------------------------------------------------- relay: receive
+# a handled message may end the session ('full', 'host_left') and drop _relay
+# mid-loop, so re-check it every packet
+func _relay_pump() -> void:
+	while _relay != null and _relay.get_available_packet_count() > 0:
+		_relay_recv(_relay.get_packet())
+
 # The worker hands us: welcome/join/leave (roster), verbatim 'state' from other
 # peers, and byId/byColor/byHost-stamped one-off typed messages. We map those
 # back onto the same s_*/c_*/v_* handlers the ENet path already uses.
@@ -497,22 +579,19 @@ func _relay_recv(bytes: PackedByteArray) -> void:
 	var env = JSON.parse_string(bytes.get_string_from_utf8())
 	if typeof(env) != TYPE_DICTIONARY:
 		return
+	if _transport == Transport.ENET:
+		_standby_recv(env)
+		return
 	match env.get("type", ""):
 		"welcome":
-			# Mid-game role flip = unrecoverable: the worker tags "host" as
-			# first-socket-in-room and never re-promotes, so a host that drops
-			# and reconnects while its guest stayed comes back tagged guest —
-			# leaving BOTH peers as clients, nobody simulating, tank.puppet
-			# stale (2026-07-16 MP audit). No in-place repair is safe (the
-			# whole sim authority would have to rebuild), so end the session
-			# cleanly instead of leaving a permanently frozen game.
-			if active() and Game.state == Game.GState.PLAYING \
-					and hosting != bool(env.get("host", false)):
-				push_warning("[net] relay role flipped mid-game; returning to menu")
-				_end_session("host changed — session ended")
+			var room_host := bool(env.get("host", false))
+			if room_host and client:
+				# We were a guest and the room is now empty: the host is gone.
+				# (The worker never re-promotes, so nobody would be simulating.)
+				_end_session("host left — session ended")
 				return
 			_relay_id = str(env.get("id", ""))
-			_relay_host = bool(env.get("host", false))
+			_relay_host = room_host
 			_relay_roster.clear()
 			for r in env.get("roster", []):
 				var rid := str(r.get("id", ""))
@@ -520,50 +599,84 @@ func _relay_recv(bytes: PackedByteArray) -> void:
 					_relay_roster[rid] = r.get("color", "")
 			# reconnect succeeded: refresh the budget for next time
 			_reconnect_left = RECONNECT_MAX
-			# host drives coop sim; everyone else is a client (gunner/opponent)
-			hosting = _relay_host
-			client = not _relay_host
 			print("[net] relay welcome id=%s host=%s roster=%d" % [_relay_id, _relay_host, _relay_roster.size()])
-			relay_status.emit("connected (%s)" % ("host" if _relay_host else "guest"))
+			if room_host:
+				_become_host()
+				return
+			if client:
+				_reset_crew()   # the host reset its seats when we dropped
+			else:
+				client = true
+				_awaiting_session = true
+				_await_t = SESSION_WAIT
+				relay_status.emit("found the online room, waiting for the host...")
 			# Declare ourselves (name/team/vehicle) on every (re)connect -- the
 			# ENet path gets this for free via connected_to_server/peer_connected
 			# signals, but the relay's "welcome" is the only equivalent moment.
+			# It is also what tells the host a guest has really arrived.
 			_send_hello()
-			# first connect: hand main.gd a level cfg the same way join_found does
-			if not _relay_cfg.get("_emitted", false):
-				_relay_cfg["_emitted"] = true
-				join_found.emit({
-					"mode": _relay_cfg.get("mode", Game.mode),
-					"level": _relay_cfg.get("level", Game.level_id),
-					"diff": _relay_cfg.get("diff", Game.difficulty),
-				})
 		"join":
 			var jid := str(env.get("id", ""))
 			if jid != _relay_id:
 				_relay_roster[jid] = env.get("color", "")
-			relay_status.emit("player joined")
 		"leave":
 			_relay_roster.erase(str(env.get("id", "")))
-			relay_status.emit("player left")
+			if hosting and _relay_roster.is_empty():
+				# keep this socket parked in the room and listen on Wi-Fi again
+				_drop_guest()
+				_relay_want_open = false
+				_open_lan_host()
 		"full":
-			# Worker capped the room at 2 (see worker.js) — stop retrying, the
-			# session is genuinely unavailable, not flaky.
-			_end_session("online room is full — try again later")
+			# Worker capped the room at 2 (see worker.js). A reconnecting guest
+			# may just be seeing its own dead socket; anyone else gives up.
+			if client and not _awaiting_session and _reconnect_left > 0:
+				_relay_schedule_reconnect()
+			else:
+				_end_session("online room is full — try again later")
 		"host_left":
 			# Sim authority is gone; no safe mid-session re-election (see the
-			# welcome role-flip guard above). End cleanly.
+			# welcome guard above). End cleanly.
 			if client:
 				_end_session("host left — session ended")
 		"hello":
-			v_hello(str(env.get("name", "")), int(env.get("team", 0)),
-				bool(env.get("tmode", false)), str(env.get("vehicle", "tank")))
+			_relay_hello(env)
 		"state":
-			_relay_apply_state(env.get("s", {}))
+			var s = env.get("s", {})
+			if typeof(s) != TYPE_DICTIONARY:
+				return
+			if _awaiting_session:
+				_peer_kind = str(s.get("k", ""))
+			else:
+				_relay_apply_state(s)
 		# one-off typed messages (stamped byId/byColor/byHost by the worker)
 		"evt":
 			_relay_apply_evt(env)
 		_:
 			pass
+
+# JOIN found the online room empty: we host. Listen on Wi-Fi as well, so the
+# next player can reach us either way.
+func _become_host() -> void:
+	hosting = true
+	_relay_want_open = false
+	_reconnect_left = 0
+	if Game.mode != Game.Mode.VERSUS:
+		Game.mode = Game.Mode.COOP
+	_open_lan_host()
+	join_found.emit({"mode": Game.mode, "level": Game.level_id, "diff": Game.difficulty,
+		"mutator": Game.mutator})
+
+func _enter_session(cfg: Dictionary) -> void:
+	_awaiting_session = false
+	join_found.emit(cfg)
+
+func _session_wait_over() -> void:
+	if _peer_kind == "coop" or _peer_kind == "versus":
+		# a host on an older build streams its game but never says what to load
+		_enter_session({"mode": Game.Mode.COOP if _peer_kind == "coop" else Game.Mode.VERSUS,
+			"level": Game.level_id, "diff": Game.difficulty, "mutator": Game.mutator})
+	else:
+		_end_session("nobody is hosting in the online room — try again")
 
 # high-frequency snapshot, shaped per role/mode, sent as {type:'state', s:{...}}
 func _relay_send_snapshot() -> void:
@@ -663,7 +776,13 @@ func _relay_apply_state(s: Dictionary) -> void:
 
 # apply a one-off typed event {type:'evt', e:<name>, ...}
 func _relay_apply_evt(env: Dictionary) -> void:
-	match env.get("e", ""):
+	var e := str(env.get("e", ""))
+	# s_* messages come from the host; a host never takes orders from them
+	if hosting and e.begins_with("s_"):
+		return
+	if _awaiting_session and e != "s_session":
+		return
+	match e:
 		"c_event": c_event(env.get("kind", ""))
 		"s_shot":
 			if projectiles:
@@ -681,8 +800,14 @@ func _relay_apply_evt(env: Dictionary) -> void:
 		# host god-mode + seat-swap — relay counterparts of the authority RPCs
 		# (2026-07-16 MP audit: these five had no relay path at either end)
 		"s_session":
-			s_session(int(env.get("mode", Game.mode)), str(env.get("level", Game.level_id)),
-				int(env.get("diff", Game.difficulty)), str(env.get("mut", "")))
+			var cfg := {"mode": int(env.get("mode", Game.mode)), "level": str(env.get("level", Game.level_id)),
+				"diff": int(env.get("diff", Game.difficulty)), "mutator": str(env.get("mut", ""))}
+			if _awaiting_session:
+				_enter_session(cfg)
+			elif not (env.get("join", false) and cfg.mode == Game.mode and cfg.level == Game.level_id
+					and cfg.diff == Game.difficulty and cfg.mutator == Game.mutator):
+				# (a reconnect re-sends the level we are already in)
+				s_session(cfg.mode, cfg.level, cfg.diff, cfg.mutator)
 		"s_add_bots":
 			s_add_bots(int(env.get("count", 0)))
 		"s_team_mode":
@@ -1018,6 +1143,8 @@ func tick_round(_delta: float) -> void:
 # cross-network relay session. Mirrors broadcast_shot()/versus_shot()'s
 # existing transport branch.
 func _broadcast_round(left: float, active: bool, team_mode: bool, red: int, blue: int) -> void:
+	if not has_player():
+		return
 	if _transport == Transport.RELAY:
 		_relay_send({"type": "evt", "e": "s_round", "left": left, "active": active,
 			"tmode": team_mode, "red": red, "blue": blue, "echo": false})
@@ -1198,6 +1325,7 @@ func _spawn_name_billboard(target: Node3D, id: int, offset := Vector3(0, 1.9, 0)
 	l.no_depth_test = true
 	l.modulate = Game.team_tint(_team_for(id)) if Game.team_mode else AvatarCosmetics.tint_for(id)
 	l.position = offset
+	l.visible = Game.peer_name != ""
 	target.add_child(l)
 	_name_billboards[target] = l
 
@@ -1212,6 +1340,7 @@ func _refresh_name_billboards() -> void:
 			continue
 		var l: Label3D = _name_billboards[target]
 		l.text = Game.peer_name if Game.peer_name != "" else "Player"
+		l.visible = Game.peer_name != ""
 		l.modulate = Game.team_tint(_team_for(their_id())) if Game.team_mode else AvatarCosmetics.tint_for(their_id())
 
 # ================================================================ avatars
