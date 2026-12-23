@@ -36,7 +36,8 @@ const LAN_CONNECT_TIMEOUT := 8.0           # beacon heard but ENet never connect
 const SESSION_WAIT := 8.0                  # online guest: the host must say what to load
 const STANDBY_RETRY := 15.0                # host: how often to try the online room again
 const CLOSE_ROOM_FULL := 4001              # worker.js's close code for a third player
-const RELAY_CONNECT_TIMEOUT := 8.0         # Godot can sit in CONNECTING for ever
+const RELAY_CONNECT_TIMEOUT := 6.0         # Godot can sit in CONNECTING for ever
+const JOIN_RETRIES := 3                    # JOIN: give up sooner than a live game does
 const RECONNECT_MAX := 6                   # attempts before giving up
 const RECONNECT_CAP := 15.0                # backoff ceiling (s)
 
@@ -67,6 +68,7 @@ var _peer_kind := ""                       # snapshot kind seen while waiting (o
 var _open_t := 0.0                         # countdown for the socket to open
 var _reconnect_at := 0.0                   # seconds until next reconnect try
 var _reconnect_left := 0                   # attempts remaining
+var _attempt := 0                          # failures so far, for the backoff
 var _relay_want_open := false              # true while we intend to stay connected
 var _join_cfg := {}                        # the LAN host's level, from its beacon
 var _connect_t := 0.0                      # LAN guest: countdown for the ENet connect
@@ -435,7 +437,8 @@ func _start_relay() -> void:
 	searching = false
 	_transport = Transport.RELAY
 	_relay_want_open = true
-	_reconnect_left = RECONNECT_MAX
+	_reconnect_left = JOIN_RETRIES
+	_attempt = 0
 	relay_status.emit("connecting to online room...")
 	_relay_open()
 
@@ -459,8 +462,8 @@ func _relay_schedule_reconnect() -> void:
 	if _reconnect_left <= 0:
 		_end_session("connection lost — couldn't reach the online room")
 		return
-	var attempt := RECONNECT_MAX - _reconnect_left
-	_reconnect_at = minf(RECONNECT_CAP, pow(2.0, attempt))
+	_reconnect_at = minf(RECONNECT_CAP, pow(2.0, _attempt))
+	_attempt += 1
 	_reconnect_left -= 1
 	_relay = null
 	relay_status.emit("reconnecting in %ds..." % int(ceil(_reconnect_at)))
@@ -629,6 +632,7 @@ func _relay_recv(bytes: PackedByteArray) -> void:
 					_relay_roster[rid] = r.get("color", "")
 			# reconnect succeeded: refresh the budget for next time
 			_reconnect_left = RECONNECT_MAX
+			_attempt = 0
 			print("[net] relay welcome id=%s host=%s roster=%d" % [_relay_id, _relay_host, _relay_roster.size()])
 			if room_host:
 				_become_host()
