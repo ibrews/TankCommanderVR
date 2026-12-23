@@ -231,6 +231,9 @@ func fire_rockets() -> void:
 	Game.make_noise()
 
 func take_damage(amount: float, at: Vector3) -> void:
+	# on foot in solo nobody is aboard: hits on the parked hull are not the player's
+	if Game.mode == Game.Mode.SOLO and Game.player_mode == Game.PlayerMode.ON_FOOT:
+		return
 	Game.damage_player(amount)
 	Sfx.play_at("hit", at, -4.0)
 	if _rumble_cb.is_valid():

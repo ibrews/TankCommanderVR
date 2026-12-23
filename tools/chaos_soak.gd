@@ -503,8 +503,9 @@ func _swap_to(veh: String) -> void:
 	var score_before := Game.score
 	var level := Game.level_id
 	var endless := Game.endless
-	var special: bool = Levels.current.get("sphere_world", false) != false \
+	var special: bool = Levels.current.has("sphere_world") \
 		or Levels.current.get("debug_kitchen_sink", false)
+	var same_type: bool = main_inst._current_vehicle_type() == veh   # plain resume
 	await _pause_and_start(veh, level, Game.difficulty, Game.mutator, Game.time_of_day, endless)
 	if not _playing():
 		return
@@ -518,7 +519,7 @@ func _swap_to(veh: String) -> void:
 			_violate("state", "swap asked for %s, got %s" % [want, got])
 		_check_targets()
 		var mine := _world_vehicles()
-		if mine.size() > (0 if want == "runner" else 1):
+		if not same_type and mine.size() > (0 if want == "runner" else 1):
 			_violate("leak", "swap to %s left %d player vehicles behind" % [want, mine.size()])
 
 # Everything that hunts or follows the player must point at the live vehicle.

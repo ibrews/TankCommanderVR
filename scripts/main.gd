@@ -1317,6 +1317,7 @@ func exit_vehicle() -> void:
 	if rig.on_foot_body == null or not is_instance_valid(rig.on_foot_body):
 		rig.call("set_on_foot_body", OnFootBody.new(terrain, projectiles, fx))
 	rig.call("enter_on_foot", world, dismount)
+	_retarget_player(world, rig.on_foot_body)   # they hunt the crew, not the empty hull
 	# climbing-out clank + boots-hit-ground thud, with a haptic pulse on both
 	# hands so the transition reads physically, not just as a scene cut
 	Sfx.play_at("switch", v.global_position, -2.0, 0.85)
@@ -1362,7 +1363,9 @@ func request_exit_vehicle() -> void:
 func exit_vehicle_airborne(v: Node3D, ejected: bool) -> void:
 	if not (rig is XRRig) or v == null or not is_instance_valid(v):
 		return
-	if Game.player_mode != Game.PlayerMode.SEATED:
+	# only the occupied vehicle can be bailed out of: the abandoned aircraft's
+	# hatch lever kept firing and spawned a new parachute each time
+	if Game.player_mode != Game.PlayerMode.SEATED or v != current_vehicle:
 		return
 	var chute := PlayerParachute.new(terrain, projectiles, fx)
 	world.add_child(chute)
@@ -1370,6 +1373,7 @@ func exit_vehicle_airborne(v: Node3D, ejected: bool) -> void:
 	current_vehicle = chute
 	_release_controls(v)
 	rig.call("attach_to_vehicle", chute)  # also wires _rumble_cb, same as every other vehicle
+	_retarget_player(world, chute)
 	chute.set("_rig", rig)
 	Sfx.play_at("switch", v.global_position, -2.0, 0.85)
 	if ejected:
@@ -1387,17 +1391,25 @@ func _land_parachute(chute: PlayerParachute) -> void:
 	if rig.on_foot_body == null or not is_instance_valid(rig.on_foot_body):
 		rig.call("set_on_foot_body", OnFootBody.new(terrain, projectiles, fx))
 	rig.call("enter_on_foot", world, dismount)
+	_retarget_player(world, rig.on_foot_body)
 	current_vehicle = null
 	chute.queue_free()
 
 func enter_vehicle(v: Node3D) -> void:
 	if not (rig is XRRig) or v == null or not is_instance_valid(v):
 		return
-	if Game.player_mode != Game.PlayerMode.ON_FOOT:
-		return
+	if Game.player_mode != Game.PlayerMode.ON_FOOT or not v.visible:
+		return   # (invisible = a crashed wreck waiting to respawn)
 	var at := v.global_position
 	print("[vehicle] entering ", v.name, " at ", at)
 	rig.call("attach_to_vehicle", v)
+	# whatever was climbed into is now the current vehicle; leaving these on the
+	# old one broke exit, bail-out, pause swap and enemy targeting afterwards
+	current_vehicle = v
+	player = v as PlayerTank
+	plane = v as PlayerPlane
+	Game.vehicle = _current_vehicle_type()
+	_retarget_player(world, v)
 	_auto_start_if_third_person(v)
 	_apply_ui_visibility(Game.ui_visible)   # fresh cockpit defaults labels visible; respect a prior toggle
 	# climbing-in clank + seat click, same haptic language as exit_vehicle()

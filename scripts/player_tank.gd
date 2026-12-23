@@ -1039,6 +1039,9 @@ func _rumble(amp: float, dur: float) -> void:
 		_rumble_cb.call(amp, dur)
 
 func take_damage(amount: float, at: Vector3) -> void:
+	# on foot in solo nobody is aboard: hits on the parked hull are not the player's
+	if Game.mode == Game.Mode.SOLO and Game.player_mode == Game.PlayerMode.ON_FOOT:
+		return
 	if not Game.alive or puppet:
 		return
 	Game.damage_player(amount)
