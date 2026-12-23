@@ -2,6 +2,6 @@
 class_name BuildInfo
 extends RefCounted
 
-const VERSION := "0.8.0"
-const CODE := 43
+const VERSION := "0.8.1"
+const CODE := 44
 const BUILT := "2026-12-23 11:23 UTC"

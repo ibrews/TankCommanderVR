@@ -1,3 +1,22 @@
+# Tank Commander VR v0.8.1
+
+## Fights with a plan, and enemies that face you
+- **Waves have themes:** armour column, jeep rush, air raid, infantry attack. Each is announced, and every
+  fifth is led by a red commander tank that always leaves a repair crate.
+- **Rewards:** clearing a wave pays at once, with a bonus for not taking a scratch.
+- **Aim markers** in the jeep, boat, helicopter and planes, with a second marker for bombs. Hits that do not
+  kill are confirmed, and the last enemies of a long wave are pointed out.
+- **Readable hints:** every vehicle has a proper hint card that leaves once you know the controls, and the
+  tank's score and hints are no longer hidden inside its armour.
+- **Helicopter cockpit:** the instruments were behind the pilot. They now sit in the nose, with a clear view down.
+- **Enemies:** planes flew tail first and soldiers walked at you backwards. Fixed, and soldiers have legs.
+- **Fair hits:** bullets passed straight through every vehicle but the tank, and through you on foot.
+- **Driving:** the jeep no longer drives through buildings or along the sea bed, the boat can reverse, and a
+  plane you are not steering climbs over mountains. Holding the exit trigger a little long no longer puts
+  you straight back in the seat.
+- **Smoother:** far less processor work per frame in a full fight.
+- `tuning.cfg`: 21 settings that did nothing now work.
+
 # Tank Commander VR v0.8.0
 
 ## Sturdier, clearer, more rewarding

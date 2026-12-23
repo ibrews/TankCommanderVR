@@ -70,6 +70,13 @@ itself.
 
 ## Fighting
 
+- Waves are announced as they arrive, and from the third on they have a theme: an armour column, a
+  jeep rush, an air raid, an infantry attack. Every fifth wave is led by a red **commander tank**
+  that takes three times the punishment and always leaves a repair crate (solo).
+- Clearing a wave pays 250 points, and 200 more if nothing touched you.
+- Every vehicle shows where its gun will land; planes add a red marker for bombs.
+- Hits that do not kill are confirmed, and the last one or two enemies of a long wave are pointed out.
+- Moving vehicles run over infantry and jeeps; walls, deep water and lava stop the jeep.
 - Kills pop their points where they happen; chain them for double, triple and rampage bonuses.
 - A red marker at the edge of your view points at whatever just hit you.
 - Wrecks can leave **repair** or **ammo** crates (solo). Drive over them.
@@ -173,13 +180,17 @@ delay=6.0
 python tools/run_checks.py --godot <godot_console.exe> --out <folder for logs>
 ```
 
-runs every headless check with isolated user data: cockpit controls, gameplay flow, menus and
-spawns, a seeded solo soak across every vehicle and battlefield, and two-process co-op/versus
+runs every headless check with isolated user data: cockpit controls, gameplay flow, combat
+(facing, hits, aim markers, waves), menus and spawns, a seeded solo soak across every vehicle and battlefield, and two-process co-op/versus
 scenarios against a local stand-in for the relay. `--only ui,net` picks a subset.
 
 For real OpenXR input and the headset's own view, launch `scenes/xr_audit.tscn` under Meta XR
 Simulator with [xrsim](https://github.com/ibrews/xrsim), then `tools/xrsim_audit.mjs` (input
-acceptance) or `tools/xr_tour.mjs` (captures every vehicle and battlefield).
+acceptance), `tools/xr_tour.mjs` (captures every vehicle and battlefield) or `tools/xr_play.mjs`
+(fights a wave in each vehicle with the simulator's controllers).
+
+`python tools/frame_bench.py --godot <godot_console.exe> --out <folder> --project <old> --project <new>`
+compares the frame cost of two checkouts on the same scripted fights. Its numbers are for the PC it runs on.
 
 ## Development
 

@@ -147,12 +147,16 @@ static func compose(w: int, dm: float, last: String, rng: RandomNumberGenerator)
 			c.planes = 0 if w < 2 else (1 if w < 4 else clampi(int(2 * dm), 1, 3))
 			if kind == "commander":
 				c.commander = 1
+				# a boss and its escort, not a full wave plus a boss
 				c.tanks = maxi(c.tanks - 2, 1)
+				c.jeeps = mini(c.jeeps, 2)
+				c.squads = 1
+				c.planes = 1
 	return c
 
 static func describe(w: int, c: Dictionary, mortars: int, ships: int) -> String:
 	var parts: Array[String] = []
-	for e in [["commander", "commander"], ["tanks", "tank"], ["jeeps", "jeep"], ["squads", "infantry squad"], ["planes", "plane"]]:
+	for e in [["commander", "commander"], ["tanks", "tank"], ["jeeps", "jeep"], ["squads", "squad"], ["planes", "plane"]]:
 		if c[e[0]] > 0:
 			parts.append("%d %s%s" % [c[e[0]], e[1], "s" if c[e[0]] > 1 else ""])
 	if mortars > 0:
