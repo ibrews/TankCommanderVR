@@ -26,6 +26,9 @@ static func attach(to_vehicle: Node3D, root: Node3D, eye: Vector3, text: String)
 	b.vehicle = to_vehicle
 	b.position = eye + Vector3(0, RAISE, -DIST)
 	b.rotation.x = atan2(RAISE, DIST)    # face the eye
+	# shown by _process once somebody is in the seat: the hangar's show vehicle never
+	# runs its scripts, and the card hung over it there, coaching on or off
+	b.visible = false
 	b._build(text)
 	root.add_child(b)
 	return b

@@ -296,7 +296,9 @@ func _physics_process(delta: float) -> void:
 	basis = (basis
 		* Basis(Vector3.RIGHT, pitch_rate * delta)
 		* Basis(Vector3.BACK, roll_rate * delta)).orthonormalized()
-	if eff_stick.length() < 0.08 and throttle > 0.15:   # throttle closed = trying to land
+	# (only with a pilot aboard: after a bail-out the empty plane flies on and comes
+	# down, it does not circle the battlefield for the rest of the mission)
+	if eff_stick.length() < 0.08 and throttle > 0.15 and _crewed():   # throttle closed = trying to land
 		_hands_off(delta)
 	else:
 		_pulling_up = false

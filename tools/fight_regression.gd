@@ -24,8 +24,10 @@ func _ready() -> void:
 	var deadline := Time.get_ticks_msec() + 20000
 	while main.menu == null and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
+	await _check_hangar()
 	_check_waves_on_paper()
 	_check_dials()
+	_check_replica_livery()
 	await _check_facing()
 	await _check_direct_hits()
 	await _check_jeep_blocked()
@@ -34,6 +36,7 @@ func _ready() -> void:
 	await _check_tracers()
 	await _check_hints()
 	await _check_hands_off()
+	await _check_abandoned_plane()
 	await _check_crash_restart()
 	await _check_wave_flow()
 	print("[fight] %d failure(s)" % _failures)
@@ -56,6 +59,37 @@ func _start(level: String, vehicle: String) -> EnemyManager:
 
 func _open_ground(at: Vector3, lift := 0.1) -> Vector3:
 	return Vector3(at.x, main.terrain.height(at.x, at.z) + lift, at.z)
+
+
+# ---------------------------------------------------------------- hangar
+# The turntable vehicle never runs its scripts, so a hint card that hides itself
+# in _process would hang over it for good.
+func _check_hangar() -> void:
+	await _wait(1.0)
+	var shown: Array[String] = []
+	for v: String in ["jeep", "boat", "plane", "biplane", "heli"]:
+		main._display_vehicle(v)
+		await _wait(0.3)
+		for card: Node3D in main._disp_root.find_children("*", "HintBoard", true, false):
+			if card.is_visible_in_tree():
+				shown.append(v)
+	_check("the hangar's show vehicle has no hint card over it", shown.is_empty(), ", ".join(shown))
+
+
+# ---------------------------------------------------------------- co-op copies
+# A 0.8.0 host sends the turret angle as it is, wound past half a turn whenever the
+# tank has tracked a target round its back. That is not a commander.
+func _check_replica_livery() -> void:
+	var pool := NetManager.ReplicaPool.new()
+	add_child(pool)
+	pool.apply([[0, 1, Transform3D(), 4.0], [0, 2, Transform3D(), -7.0], [0, 3, Transform3D(), NetManager.COMMANDER_TURN - 1.0],
+		[0, 4, Transform3D(), NetManager.COMMANDER_TURN + 3.0]])
+	var red: Array[int] = []
+	for id: int in pool._nodes:
+		if (pool._nodes[id].root.get_child(0) as MeshInstance3D).mesh == EnemyTank._cmd_hull:
+			red.append(id)
+	_check("only a marked commander is drawn red on the guest", red == [3, 4], str(red))
+	pool.free()
 
 
 # ---------------------------------------------------------------- waves
@@ -304,6 +338,24 @@ func _check_hands_off() -> void:
 					crashed.append("%s on %s after %.0f s" % [v, level, i / 72.0])
 					break
 	_check("a plane left alone does not fly into the ground", crashed.is_empty(), ", ".join(crashed))
+
+
+# The pilot has bailed out: the plane flies on and comes down, as it always did. The
+# hands-off climb is for a pilot reading the card, not for an empty cockpit.
+func _check_abandoned_plane() -> void:
+	for v: String in ["plane", "biplane"]:
+		await _start("outdoor", v)
+		var p: PlayerPlane = main.current_vehicle
+		p.set_physics_process(false)
+		p.release_controls()
+		main.current_vehicle = null
+		var down := -1.0
+		for i in 72 * 60:
+			p._physics_process(1.0 / 72.0)
+			if p._crashed:
+				down = i / 72.0
+				break
+		_check("an abandoned %s comes down" % v, down >= 0.0, "%.0f s" % down if down >= 0.0 else "still flying after 60 s")
 
 
 # ---------------------------------------------------------------- crash

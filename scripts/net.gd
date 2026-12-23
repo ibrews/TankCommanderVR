@@ -1839,7 +1839,10 @@ class ReplicaPool:
 			var aux: float = e[3]
 			seen[id] = true
 			if not _nodes.has(id):
-				_nodes[id] = _spawn(type, aux > PI + 0.1)
+				# a commander's angle is a whole COMMANDER_TURN up, so it is never below
+				# this. A 0.8.0 host sends its raw angle, which winds past half a turn
+				# on any tank that has tracked a target round its back: not a commander.
+				_nodes[id] = _spawn(type, aux > NetManager.COMMANDER_TURN - PI - 0.1)
 				_nodes[id].root.global_transform = t
 			var n: Dictionary = _nodes[id]
 			n.root.set_meta("target", t)
