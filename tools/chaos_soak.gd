@@ -438,6 +438,9 @@ func _check_menu_growth() -> void:
 	if s.nodes > _baseline.nodes + 12:
 		_violate("leak", "node count at menu grew %d -> %d" % [_baseline.nodes, s.nodes])
 	if s.sfx > _baseline.sfx + 30:
+		await _secs(12.0)   # one-shot voices free themselves when they finish
+		s = _snapshot()
+	if s.sfx > _baseline.sfx + 30:
 		_violate("leak", "Sfx children grew %d -> %d" % [_baseline.sfx, s.sfx])
 	if s.orphans > _baseline.orphans + 12:
 		_violate("leak", "orphan nodes grew %d -> %d" % [_baseline.orphans, s.orphans])
@@ -871,6 +874,7 @@ func _scripted() -> void:
 	await _s_lights()
 	await _s_overhead()
 	await _s_radio()
+	await _s_turnback()
 
 # Standing still right after spawn must not hurt, on any level, in any vehicle.
 func _s_spawns() -> void:
@@ -879,7 +883,8 @@ func _s_spawns() -> void:
 			_ctx = "scripted spawn %s on %s" % [veh, level]
 			await _start(veh, level)
 			await _secs(2.5)
-			if Game.hp < Game.MAX_HP:
+			# (the debug level surrounds the spawn with live enemies on purpose)
+			if Game.hp < Game.MAX_HP and not Levels.current.get("debug_kitchen_sink", false):
 				_violate("spawn", "%s on %s hurt while idle at spawn: hp=%.0f" % [veh, level, Game.hp])
 			var c := _crew()
 			if c and veh in ["tank", "jeep", "runner"] and level != "moon":
@@ -1208,6 +1213,25 @@ func _calm_waves_off() -> void:
 		for c in em.get_children():
 			c.queue_free()
 	await _secs(0.1)
+
+# a plane flying off any side of the map must be steered home
+func _s_turnback() -> void:
+	_ctx = "scripted plane turn-back"
+	await _start("plane", "outdoor")
+	await _calm()
+	var plane: Node3D = main_inst.current_vehicle
+	for out in [Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD, Vector3.BACK]:
+		Game.hp = Game.MAX_HP
+		plane.global_position = out * 310.0 + Vector3(0, 90, 0)
+		plane.global_basis = Basis.looking_at(out)
+		plane.speed = 45.0
+		var far := 0.0
+		for i in 60:
+			await _secs(0.2)
+			far = maxf(far, Vector2(plane.global_position.x, plane.global_position.z).length())
+		if far > 380.0 or Vector2(plane.global_position.x, plane.global_position.z).length() > 310.0:
+			_violate("bounds", "plane heading %s off the map was not turned back (got to %.0f)" % [out, far])
+	await _to_menu()
 
 # reset must not delete the Baby Room boss, dead or alive
 func _s_boss() -> void:
