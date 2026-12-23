@@ -591,12 +591,15 @@ func _swap_vehicle(new_veh: String) -> void:
 			or Levels.current.get("debug_kitchen_sink", false):
 		start_game()
 		return
-	if Game.player_mode == Game.PlayerMode.ON_FOOT:
-		if rig is XRRig and rig.on_foot_body and is_instance_valid(rig.on_foot_body):
-			rig.on_foot_body.queue_free()
-			rig.on_foot_body = null
-	elif current_vehicle and is_instance_valid(current_vehicle):
-		current_vehicle.queue_free()
+	if rig is XRRig and rig.on_foot_body and is_instance_valid(rig.on_foot_body):
+		rig.on_foot_body.queue_free()
+		rig.on_foot_body = null
+	# Every player vehicle goes, not just the current one: after a hatch exit or
+	# a bail-out the empty vehicle is still in the level. (The rig may be sitting
+	# in one; it is moved to the new seat before the deferred free happens.)
+	for c in world.get_children():
+		if c.is_in_group("player"):
+			c.queue_free()
 	current_vehicle = null
 	player = null
 	plane = null
@@ -634,13 +637,22 @@ func _swap_vehicle(new_veh: String) -> void:
 		world.add_child(vehicle)
 		current_vehicle = vehicle
 	projectiles.cam = rig.get("camera")
-	for n in world.get_children():
-		if n is EnemyManager:
-			n.player = vehicle
+	_retarget_player(world, vehicle)
 	if not on_foot:
 		rig.call("attach_to_vehicle", vehicle)
 		_auto_start_if_third_person(vehicle)
+		_apply_ui_visibility(Game.ui_visible)   # a fresh cockpit defaults to labels on
 	Game.vehicle = new_veh
+
+# Enemies, NPCs, the spawner and the weather each hold the vehicle they were
+# built with in `player`. Re-point all of them or they chase a freed node.
+func _retarget_player(node: Node, target: Node3D) -> void:
+	if node == rig:
+		return
+	if "player" in node:
+		node.set("player", target)
+	for c in node.get_children():
+		_retarget_player(c, target)
 
 # ---------------------------------------------------------------- splash
 # First-launch splash held in front of whichever rig _setup_rig() built.

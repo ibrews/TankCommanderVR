@@ -511,9 +511,20 @@ func _swap_to(veh: String) -> void:
 		var got: String = main_inst._current_vehicle_type()
 		if got != want:
 			_violate("state", "swap asked for %s, got %s" % [want, got])
+		_check_targets()
 		var mine := _world_vehicles()
 		if mine.size() > (0 if want == "runner" else 1):
 			_violate("leak", "swap to %s left %d player vehicles behind" % [want, mine.size()])
+
+# Everything that hunts or follows the player must point at the live vehicle.
+func _check_targets() -> void:
+	var crew := _crew()
+	for n in main_inst.world.find_children("*", "", true, false):
+		if n == rig or rig.is_ancestor_of(n) or n.is_queued_for_deletion() or not ("player" in n):
+			continue
+		var t: Variant = n.get("player")
+		if not is_instance_valid(t) or t != crew:
+			_violate("target", "%s still tracks the old vehicle after a swap" % n.get_script().resource_path.get_file())
 
 # ---------------------------------------------------------------- actions
 func _a_drive() -> void:
