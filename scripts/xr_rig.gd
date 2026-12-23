@@ -844,6 +844,8 @@ func acquire_climb() -> void:
 # of the rig — required so XRHelpers.get_xr_origin() (walks up from the body
 # looking for an XROrigin3D) finds this rig, not `world`.
 func enter_on_foot(world_parent: Node3D, dismount_transform: Transform3D) -> void:
+	# still holding the trigger that got us out: that is not a request to climb back in
+	_reentry_grip_was = true
 	tank = null
 	if get_parent() != world_parent:
 		get_parent().remove_child(self)

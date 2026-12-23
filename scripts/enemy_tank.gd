@@ -4,9 +4,12 @@ class_name EnemyTank
 extends CharacterBody3D
 
 enum State { PATROL, ENGAGE, DEAD }
+const COMMANDER_POINTS := 400
 
 static var _hull_mesh: ArrayMesh
 static var _turret_mesh: ArrayMesh
+static var _cmd_hull: ArrayMesh      # the commander's red livery
+static var _cmd_turret: ArrayMesh
 
 var terrain: Terrain
 var projectiles: Projectiles
@@ -15,6 +18,7 @@ var player: CharacterBody3D
 
 var state := State.PATROL
 var hp := 55.0
+var commander := false   # set before adding: tougher, marked red, always leaves a repair crate
 var yaw := 0.0
 var spd := 0.0
 var turret: Node3D
@@ -39,6 +43,12 @@ func _init(t: Terrain, p: Projectiles, f: FxPool, pl: CharacterBody3D) -> void:
 static func _build_meshes() -> void:
 	if _hull_mesh:
 		return
+	_hull_mesh = _hull(false)
+	_cmd_hull = _hull(true)
+	_turret_mesh = _turret(false)
+	_cmd_turret = _turret(true)
+
+static func _hull(cmd: bool) -> ArrayMesh:
 	# Alex, live headset: "flat solid white, basic shading (no shadows or
 	# textures)" -- confirmed via tools/enemy_material_check.gd, a render
 	# test using main.gd's REAL sky+sun+ambient setup (not a guess): this
@@ -48,29 +58,36 @@ static func _build_meshes() -> void:
 	# picks up ambient hard, and the original color was too light/desaturated
 	# to survive it. Darkened + more saturated so it reads as tan instead of
 	# blowing out; not a missing-texture bug, an exposure one.
-	var col := Color(0.34, 0.28, 0.19)  # enemy desert tan (darkened, was washing to near-white)
+	var col := Color(0.34, 0.05, 0.04) if cmd else Color(0.34, 0.28, 0.19)  # enemy desert tan (darkened, was washing to near-white)
 	var dark := Color(0.13, 0.13, 0.14)
 	var st := MeshKit.begin()
 	MeshKit.box(st, Transform3D(Basis(), Vector3(0, 1.05, 0.2)), Vector3(2.3, 0.7, 5.2), col)
 	MeshKit.box(st, Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-35)), Vector3(0, 0.95, -2.7)), Vector3(2.3, 0.65, 1.2), col)
 	for sx in [-1.35, 1.35]:
 		MeshKit.box(st, Transform3D(Basis(), Vector3(sx, 0.8, 0)), Vector3(0.45, 0.5, 6.0), dark)
-	_hull_mesh = MeshKit.commit(st, MeshKit.mat_vcol(0.85))
+	return MeshKit.commit(st, MeshKit.mat_vcol(0.85))
+
+static func _turret(cmd: bool) -> ArrayMesh:
+	var col := Color(0.34, 0.05, 0.04) if cmd else Color(0.34, 0.28, 0.19)
+	var dark := Color(0.13, 0.13, 0.14)
 	var ts := MeshKit.begin()
 	MeshKit.cyl(ts, Transform3D(Basis(), Vector3(0, 0.3, 0)), 0.95, 0.75, 0.6, 10, col)
 	MeshKit.cyl(ts, Transform3D(Basis(Vector3.RIGHT, PI / 2), Vector3(0, 0.3, -2.5)), 0.09, 0.075, 3.6, 8, dark)
-	_turret_mesh = MeshKit.commit(ts, MeshKit.mat_vcol(0.85))
+	if cmd:   # pennant on a mast, visible over the ridges
+		MeshKit.cyl(ts, Transform3D(Basis(), Vector3(0.6, 1.9, 0.5)), 0.04, 0.03, 2.8, 5, dark)
+		MeshKit.box(ts, Transform3D(Basis(), Vector3(0.6, 2.95, 1.1)), Vector3(0.04, 0.6, 1.1), Color(0.9, 0.55, 0.05))
+	return MeshKit.commit(ts, MeshKit.mat_vcol(0.85))
 
 func _ready() -> void:
 	_build_meshes()
 	var hull := MeshInstance3D.new()
-	hull.mesh = _hull_mesh
+	hull.mesh = _cmd_hull if commander else _hull_mesh
 	add_child(hull)
 	turret = Node3D.new()
 	turret.position = Vector3(0, 1.45, -0.2)
 	add_child(turret)
 	var tm := MeshInstance3D.new()
-	tm.mesh = _turret_mesh
+	tm.mesh = _cmd_turret if commander else _turret_mesh
 	turret.add_child(tm)
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -233,7 +250,7 @@ func _die() -> void:
 	collision_layer = 0
 	fx.explosion(global_position + Vector3(0, 1.5, 0), true, player.global_position)
 	fx.smoke_column(global_position + Vector3(0, 1.8, 0), 20.0)
-	Game.add_score(100, global_position)
+	Game.add_score(COMMANDER_POINTS if commander else 100, global_position)
 	# turret pop
 	turret.top_level = true
 	_turret_vel = Vector3(Game.rng.randf_range(-2, 2), Game.rng.randf_range(9, 13), Game.rng.randf_range(-2, 2))

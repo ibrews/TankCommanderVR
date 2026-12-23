@@ -24,9 +24,12 @@ const DIAL := {Kind.SHELL: "shell_dmg", Kind.ROCKET: "rocket_dmg", Kind.MG: "mg_
 const PLAYER_HITS := 1 | 4                      # world, enemies
 const ENEMY_HITS := 1 | 2 | OnFootBody.LAYER    # world, player vehicles, the player on foot
 
+signal enemy_hit(at: Vector3, kind: int)   # the player hit an enemy that is still fighting
+
 var terrain: Terrain
 var fx: FxPool
 var cam: Node3D  # for explosion sound distance
+var player_shots := 0       # fired by this player; the hint card waits for the first one
 var damage_enabled := true  # false on co-op clients (host is authoritative)
 
 var _active: Array[Dictionary] = []
@@ -117,6 +120,8 @@ func _make_trail() -> GPUParticles3D:
 	return p
 
 func fire(kind: int, pos: Vector3, vel: Vector3, exclude: Array = [], from_player := false, visual := false) -> void:
+	if from_player and not visual:
+		player_shots += 1
 	var pool: Array = _free_meshes[kind]
 	var mesh: MeshInstance3D = null
 	for mi in pool:
@@ -229,7 +234,12 @@ func _impact(p: Dictionary, at: Vector3, collider: Object) -> void:
 	var power: float = Tune.v(DIAL[kind]) / DIRECT[kind]
 	var can_damage: bool = damage_enabled and not p.get("visual", false)
 	if can_damage and collider and collider.has_method("take_damage"):
+		var target := collider as Node
+		var was_enemy: bool = p.player and target != null and (target.is_in_group("enemies") or target.is_in_group("planes"))
 		collider.take_damage(DIRECT[kind] * power, at)
+		if was_enemy and not target.is_queued_for_deletion() \
+				and (target.is_in_group("enemies") or target.is_in_group("planes")) and target.get("_dead") != true:
+			enemy_hit.emit(at, kind)
 	elif can_damage and collider and collider.has_meta("cabbage_owner"):
 		collider.get_meta("cabbage_owner").tragedy()
 	if kind == Kind.MG or kind == Kind.ENEMY_MG:

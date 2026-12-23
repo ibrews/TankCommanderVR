@@ -24,6 +24,10 @@ func _process(delta: float) -> void:
 		"vehicle": Game.vehicle, "level": Game.level_id, "command": _last_command,
 		"cpu_ms": Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
 		"prims": Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)}
+	state.merge({"hp": Game.hp, "alive": Game.alive, "score": Game.score, "wave": Game.wave, "on_foot": Game.player_mode == Game.PlayerMode.ON_FOOT,
+		"notice": main.hud.notice_text(), "enemies": get_tree().get_nodes_in_group("enemies").size() + get_tree().get_nodes_in_group("planes").size()})
+	if is_instance_valid(main.current_vehicle):
+		state["at"] = _vec(main.current_vehicle.global_position)
 	if main.rig is XRRig:
 		var rig: XRRig = main.rig
 		state["eye"] = _vec(rig.camera.global_position)
@@ -65,6 +69,8 @@ func _process(delta: float) -> void:
 # Mission selection only, for tours across vehicles and battlefields: write
 # {"id": n, "vehicle": "jeep", "level": "city", "time": 0} or {"id": n, "menu": true}
 # to user://xr_command.json. Hand input still comes only from the simulator.
+# {"id": n, "wave": 5} sends in that wave now; {"id": n, "lineup": true} parks one of
+# each enemy in front of the player, holding fire, to look at.
 var _last_command := 0
 
 func _take_command() -> void:
@@ -75,6 +81,16 @@ func _take_command() -> void:
 	if not (cmd is Dictionary) or int(cmd.get("id", 0)) == _last_command:
 		return
 	_last_command = int(cmd.get("id", 0))
+	if cmd.has("wave"):
+		var em := get_tree().get_first_node_in_group("enemy_manager") as EnemyManager
+		for n in get_tree().get_nodes_in_group("enemies") + get_tree().get_nodes_in_group("planes"):
+			n.queue_free()
+		em.wave = int(cmd["wave"]) - 1
+		em._between = 0.0
+		return
+	if cmd.has("lineup"):
+		_lineup()
+		return
 	if Game.paused:
 		Game.set_paused(false)
 	if main.menu == null:
@@ -84,6 +100,21 @@ func _take_command() -> void:
 	Game.vehicle = str(cmd.get("vehicle", "tank"))
 	Game.time_of_day = int(cmd.get("time", 0))
 	main.menu.start_requested.emit(Game.Mode.SOLO, str(cmd.get("level", "outdoor")), 1, "")
+
+func _lineup() -> void:
+	var v: Node3D = main.current_vehicle
+	var t: Terrain = main.terrain
+	var boss := EnemyTank.new(t, main.projectiles, main.fx, v)
+	boss.commander = true
+	var things: Array[Node3D] = [EnemyTank.new(t, main.projectiles, main.fx, v), boss,
+		EnemyLight.Jeep.new(t, main.projectiles, main.fx, v), EnemyLight.Gunner.new(t, main.projectiles, v),
+		EnemyLight.Mortar.new(t, main.projectiles, main.fx, v), EnemyPlane.new(t, main.projectiles, main.fx, v)]
+	for i in things.size():
+		main.world.add_child(things[i])
+		things[i].set_physics_process(false)
+		var p := v.global_position - v.global_basis.z * 16.0 + v.global_basis.x * (i * 5.0 - 13.0)
+		things[i].global_position = Vector3(p.x, t.height(p.x, p.z) + (6.0 if things[i] is EnemyPlane else 0.05), p.z)
+		things[i].rotation.y = 0.6
 
 func _vec(v: Vector3) -> Array[float]:
 	return [v.x, v.y, v.z]

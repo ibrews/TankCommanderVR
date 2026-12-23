@@ -13,6 +13,8 @@ const MAX_CRATES := 3
 const MARKER_TIME := 1.2
 const MARKER_DEPTH := 0.7
 const MARKER_RADIUS := 0.2
+const ARROW_RADIUS := 0.26
+const IN_VIEW := deg_to_rad(32.0)
 
 var main: Node3D
 var streak := 0
@@ -24,6 +26,11 @@ var _marker: MeshInstance3D
 var _marker_mat: StandardMaterial3D
 var _marker_left := 0.0
 var _marker_source := Vector3.ZERO
+var _hit_cross: Label3D        # "that one landed", for hits that do not kill
+var _hit_cross_left := 0.0
+var _hit_cue_wait := 0.0
+var _tags: Array[Label3D] = []        # name and distance over the last enemies
+var _arrows: Array[MeshInstance3D] = []   # and an arrow when they are out of view
 var _rng := RandomNumberGenerator.new()
 
 func _init(main_node: Node3D) -> void:
@@ -34,37 +41,58 @@ func _ready() -> void:
 	Game.scored.connect(_on_scored)
 	Game.player_hit.connect(_on_player_hit)
 	for i in 6:
-		var label := Label3D.new()
-		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.fixed_size = true    # readable at any range
-		label.no_depth_test = true
-		label.pixel_size = 0.0007
-		label.font_size = 56
-		label.outline_size = 14
-		label.render_priority = 12
-		label.outline_render_priority = 11
-		label.visible = false
-		add_child(label)
-		_popups.append(label)
+		_popups.append(_world_label(56))
 		_popup_age.append(0.0)
-	_marker_mat = StandardMaterial3D.new()
-	_marker_mat.albedo_color = Color(1.0, 0.18, 0.1, 0.9)
-	_marker_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_marker_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_marker_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_marker_mat.no_depth_test = true
-	_marker_mat.render_priority = 15
+	_hit_cross = _world_label(64)
+	_hit_cross.text = "X"
+	if main.get("projectiles"):
+		main.projectiles.enemy_hit.connect(_on_enemy_hit)
+	_marker_mat = _arrow_mat(Color(1.0, 0.18, 0.1, 0.9))
+	_marker = _arrow(_marker_mat)
+	var amber := _arrow_mat(Color(1.0, 0.7, 0.15, 0.85))
+	for i in 2:
+		_arrows.append(_arrow(amber))
+		var tag := _world_label(40)
+		tag.modulate = Color(1.0, 0.75, 0.25)
+		_tags.append(tag)
+
+func _world_label(font: int) -> Label3D:
+	var label := Label3D.new()
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.fixed_size = true    # readable at any range
+	label.no_depth_test = true
+	label.pixel_size = 0.0007
+	label.font_size = font
+	label.outline_size = 14
+	label.render_priority = 12
+	label.outline_render_priority = 11
+	label.visible = false
+	add_child(label)
+	return label
+
+func _arrow_mat(col: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.no_depth_test = true
+	m.render_priority = 15
+	return m
+
+func _arrow(mat: StandardMaterial3D) -> MeshInstance3D:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for p in [Vector3(0.0, 0.04, 0.0), Vector3(0.035, -0.012, 0.0), Vector3(-0.035, -0.012, 0.0)]:
 		st.add_vertex(p)
-	_marker = MeshInstance3D.new()
-	_marker.mesh = st.commit()
-	_marker.material_override = _marker_mat
-	_marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_marker.top_level = true
-	_marker.visible = false
-	add_child(_marker)
+	var arrow := MeshInstance3D.new()
+	arrow.mesh = st.commit()
+	arrow.material_override = mat
+	arrow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	arrow.top_level = true
+	arrow.visible = false
+	add_child(arrow)
+	return arrow
 
 func popup(text: String, at: Vector3, col: Color) -> void:
 	var label := _popups[_next_popup]
@@ -111,15 +139,64 @@ func _on_player_hit(from: Vector3) -> void:
 # Screen-style bearing: top = ahead, right = right, bottom = behind.
 func _place_marker() -> void:
 	var cam := _camera()
-	if cam == null:
-		return
-	var local := cam.global_transform.affine_inverse() * _marker_source
+	if cam:
+		_point(_marker, cam, _marker_source, MARKER_RADIUS)
+
+func _point(arrow: Node3D, cam: Camera3D, at: Vector3, radius: float) -> void:
+	var local := cam.global_transform.affine_inverse() * at
 	var bearing := atan2(local.x, -local.z)
-	var offset := Vector3(sin(bearing) * MARKER_RADIUS, cos(bearing) * MARKER_RADIUS, -MARKER_DEPTH)
-	_marker.global_transform = cam.global_transform * Transform3D(Basis(Vector3.BACK, -bearing), offset)
+	var offset := Vector3(sin(bearing) * radius, cos(bearing) * radius, -MARKER_DEPTH)
+	arrow.global_transform = cam.global_transform * Transform3D(Basis(Vector3.BACK, -bearing), offset)
+
+func _on_enemy_hit(at: Vector3, kind: int) -> void:
+	_hit_cross.global_position = at
+	_hit_cross.visible = true
+	_hit_cross_left = 0.25
+	if _hit_cue_wait > 0.0:
+		return
+	_hit_cue_wait = 0.12     # the machine gun lands ten a second
+	_rumble(0.12 if kind == Projectiles.Kind.MG else 0.3, 0.04)
+	Sfx.play_ui("click", -14.0 if kind == Projectiles.Kind.MG else -6.0)
+
+static func enemy_name(n: Node) -> String:
+	if n is EnemyTank:
+		return "COMMANDER" if n.commander else "TANK"
+	if n is EnemyPlane:
+		return "PLANE"
+	if n is EnemyShip:
+		return "WARSHIP"
+	if n is EnemyLight.Jeep:
+		return "JEEP"
+	if n is EnemyLight.Mortar:
+		return "MORTAR"
+	return "SOLDIER"
+
+func _update_stragglers() -> void:
+	var left: Array[Node3D] = []
+	var cam := _camera()
+	var em := get_tree().get_first_node_in_group("enemy_manager") as EnemyManager
+	if em and cam and Game.alive and Game.ui_visible and Game.mode != Game.Mode.VERSUS:
+		left = em.stragglers()
+	for i in _tags.size():
+		var on := i < left.size()
+		_tags[i].visible = on
+		_arrows[i].visible = false
+		if not on:
+			continue
+		var at := left[i].global_position + Vector3(0, 3.0, 0)
+		_tags[i].global_position = at
+		_tags[i].text = "%s %d m" % [enemy_name(left[i]), int(cam.global_position.distance_to(at))]
+		if (-cam.global_basis.z).angle_to(at - cam.global_position) > IN_VIEW:
+			_arrows[i].visible = true
+			_point(_arrows[i], cam, at, ARROW_RADIUS)
 
 func _maybe_drop(points: int, at: Vector3) -> void:
-	if Game.mode != Game.Mode.SOLO or points < CRATE_MIN_POINTS or _rng.randf() > CRATE_CHANCE:
+	if Game.mode != Game.Mode.SOLO or points < CRATE_MIN_POINTS:
+		return
+	if points == EnemyTank.COMMANDER_POINTS:
+		drop_crate(at, SupplyCrate.Kind.REPAIR)      # always, whatever else is lying about
+		return
+	if _rng.randf() > CRATE_CHANCE:
 		return
 	if get_tree().get_nodes_in_group("supply_crates").size() >= MAX_CRATES:
 		return
@@ -148,6 +225,11 @@ func _process(delta: float) -> void:
 		_popups[i].outline_modulate.a = _popups[i].modulate.a * 0.8
 		if _popup_age[i] > 1.45:
 			_popups[i].visible = false
+	_hit_cue_wait -= delta
+	if _hit_cross_left > 0.0:
+		_hit_cross_left -= delta
+		_hit_cross.visible = _hit_cross_left > 0.0
+	_update_stragglers()
 	if _marker_left > 0.0:
 		_marker_left -= delta
 		_marker_mat.albedo_color.a = clampf(_marker_left / MARKER_TIME * 1.5, 0.0, 0.9)

@@ -20,6 +20,7 @@ var bomb_cool := 0.0
 var bombs := 12
 var _crashed := false
 var _life := 0
+var _pulling_up := false
 var _rumble_cb: Callable = Callable()
 
 var engine_p: AudioStreamPlayer3D
@@ -41,6 +42,11 @@ func _ready() -> void:
 	_build()
 	MeshKit.add_hull(self, Vector3(1.1, 1.3, 7.6))
 	MeshKit.add_hull(self, Vector3(9.6, 0.4, 1.8), Vector3(0, -0.15, -0.3))
+	AimMarker.attach(self, Projectiles.Kind.MG, func(): return [to_global(Vector3(0, -0.2, -4.6)),
+		-global_basis.z * 230.0 + velocity])
+	# red: where a bomb let go now would land
+	AimMarker.attach(self, Projectiles.Kind.BOMB, func(): return [to_global(Vector3(0, -0.9, 0)), velocity * 0.95],
+		Color(1.0, 0.25, 0.25), true)
 	engine_p = Sfx.make_loop_player("plane_loop", self, -4.0, 10.0)
 	engine_p.play()
 	Game.game_restarted.connect(_respawn)
@@ -205,7 +211,6 @@ func _build() -> void:
 	grip.position = Vector3(0, 0.10, -0.05)
 	root.add_child(grip)
 	grip.deflection_changed.connect(func(v): stick = v)
-	_label(root, "STICK", Vector3(0, 0.52, -0.05), -20, 13)
 	var thr := VRControl.Lever.create(0.22, Color(0.75, 0.42, 0.12), 40.0, false)
 	thr.position = Vector3(-0.34, 0.10, -0.1)
 	root.add_child(thr)
@@ -217,7 +222,6 @@ func _build() -> void:
 	root.add_child(bomb)
 	bomb.pressed.connect(drop_bomb)
 	_label(root, "BOMB", Vector3(-0.34, 0.28, -0.34), -20, 13)
-	_label(root, "MG TRIGGER", Vector3(0, 0.46, 0.10), -20, 13)
 	# canopy-rail hatch lever — Alex, live headset: plane should get a cockpit
 	# ejection then a parachute on hatch-pull (see _on_hatch_lever /
 	# main.exit_vehicle_airborne); biplane just falls out, no ejection, and
@@ -229,32 +233,25 @@ func _build() -> void:
 	hatch.value_changed.connect(_on_hatch_lever)
 	_label(root, "EJECT" if not biplane else "BAIL OUT", Vector3(0.42, 0.30, 0.05), 0, 13)
 	# instruments
-	speed_label = _mk_label(root, Vector3(-0.18, 0.26, -0.415))
-	alt_label = _mk_label(root, Vector3(0.05, 0.26, -0.415))
-	bomb_label = _mk_label(root, Vector3(0.25, 0.26, -0.415))
-	var hint := Label3D.new()
-	hint.text = "THROTTLE LEFT OR RIGHT TRIGGER · STICK CENTER\nGRIP STICK+TRIGGER = MG · GRIP BTN OR RED = BOMB"
-	hint.font_size = 60
-	hint.pixel_size = 0.0005
-	hint.outline_size = 14
-	hint.modulate = Color(1.0, 0.8, 0.35)
-	hint.position = Vector3(0, 0.55, -0.7)
-	hint.visible = Game.help_on
-	root.add_child(hint)
+	speed_label = _mk_label(root, Vector3(-0.26, 0.21, -0.415))
+	alt_label = _mk_label(root, Vector3(-0.10, 0.21, -0.415))
+	bomb_label = _mk_label(root, Vector3(0.24, 0.21, -0.415))
 	CockpitBuilder.set_interior_layer(root)
 
 	var seat_anchor := Node3D.new()
 	seat_anchor.position = Vector3(0, -0.15, 0.55)
 	root.add_child(seat_anchor)
 	cockpit = {"seat_anchor": seat_anchor, "eye_local": Vector3(0, 0.72, -0.1), "controls": {}}
+	HintBoard.attach(self, root, seat_anchor.position + cockpit["eye_local"],
+		"FLY: GRAB STICK or RIGHT STICK\nSPEED: LEFT LEVER or LEFT STICK\nGUNS: HOLD A\nBOMB: SQUEEZE GRIP or RED BUTTON\nBAIL OUT: HOLD LEFT TRIGGER")
 
 func _label(root: Node3D, text: String, pos: Vector3, pitch_deg := 0.0, size := 20) -> Label3D:
 	var l := Label3D.new()
 	l.text = text
 	l.font_size = size * 4
-	l.pixel_size = 0.0002
+	l.pixel_size = 0.00036
 	l.modulate = Color(0.92, 0.94, 0.90)
-	l.outline_size = 0
+	l.outline_size = 8
 	l.position = pos
 	l.rotation_degrees = Vector3(pitch_deg, 0, 0)
 	root.add_child(l)
@@ -264,7 +261,7 @@ func _mk_label(root: Node3D, pos: Vector3) -> Label3D:
 	var l := Label3D.new()
 	l.text = "0"
 	l.font_size = 60
-	l.pixel_size = 0.00035
+	l.pixel_size = 0.0005
 	l.modulate = Color(0.4, 0.95, 0.5)
 	l.position = pos
 	l.rotation.x = deg_to_rad(-15)
@@ -299,6 +296,10 @@ func _physics_process(delta: float) -> void:
 	basis = (basis
 		* Basis(Vector3.RIGHT, pitch_rate * delta)
 		* Basis(Vector3.BACK, roll_rate * delta)).orthonormalized()
+	if eff_stick.length() < 0.08 and throttle > 0.15:   # throttle closed = trying to land
+		_hands_off(delta)
+	else:
+		_pulling_up = false
 	# bank-to-turn + gentle auto-level
 	var bank := basis.x.y
 	basis = Basis(Vector3.UP, -bank * 0.9 * delta) * basis
@@ -337,6 +338,27 @@ func _physics_process(delta: float) -> void:
 	speed_label.text = "SPD %d" % int(speed * 3.6)
 	alt_label.text = "ALT %d" % int(global_position.y - gh)
 	bomb_label.text = "BMB %d" % bombs
+
+# Nobody is flying: read the hint card in peace. Climb over whatever is ahead, then
+# level out again. (Left alone, the spawn heading met a mountain after nine seconds.)
+func _hands_off(delta: float) -> void:
+	var nose := -basis.z
+	var flat := Vector3(nose.x, 0, nose.z).normalized()
+	var clear := INF
+	for t in [0.6, 1.2, 2.0, 3.0, 4.2]:
+		var p: Vector3 = global_position + flat * speed * t
+		# how far above that ground the present heading would take us
+		clear = minf(clear, global_position.y + nose.y * speed * t - terrain.height(p.x, p.z))
+	if clear < 14.0:
+		_pulling_up = true
+	var want := 0.0
+	if _pulling_up:
+		want = 0.75 if clear < 14.0 else 0.0
+		if clear > 25.0 and absf(nose.y) < 0.03:
+			_pulling_up = false
+		var pitch := asin(clampf(nose.y, -1.0, 1.0))
+		var turn := clampf(want - pitch, -0.35 * delta, 1.0 * delta)
+		basis = (Basis(basis.x.normalized(), turn) * basis).orthonormalized()
 
 func _fire_mg() -> void:
 	var dir := -global_transform.basis.z

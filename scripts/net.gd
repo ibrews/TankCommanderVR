@@ -998,6 +998,7 @@ func _send_coop_snap() -> void:
 # [type, id, transform, turret yaw] per live AI unit. Only units the replica
 # pool can draw: the NPCs share the "enemies" group and used to reach the guest
 # as enemy tanks, and so did warships.
+const COMMANDER_TURN := TAU * 2.0
 func _enemy_list() -> Array:
 	var out: Array = []
 	for grp in ["enemies", "planes"]:
@@ -1006,7 +1007,8 @@ func _enemy_list() -> Array:
 			var aux := 0.0
 			if n is EnemyTank:
 				type = 0
-				aux = n.turret.rotation.y
+				# a whole turn extra marks the commander; an older guest just sees the same angle
+				aux = wrapf(n.turret.rotation.y, -PI, PI) + (COMMANDER_TURN if n.commander else 0.0)
 			elif n is EnemyPlane:
 				type = 1
 			elif n is EnemyLight.Jeep:
@@ -1837,7 +1839,7 @@ class ReplicaPool:
 			var aux: float = e[3]
 			seen[id] = true
 			if not _nodes.has(id):
-				_nodes[id] = _spawn(type)
+				_nodes[id] = _spawn(type, aux > PI + 0.1)
 				_nodes[id].root.global_transform = t
 			var n: Dictionary = _nodes[id]
 			n.root.set_meta("target", t)
@@ -1855,7 +1857,7 @@ class ReplicaPool:
 			if target != null:
 				n.root.global_transform = n.root.global_transform.interpolate_with(target, clampf(12.0 * delta, 0, 1))
 
-	func _spawn(type: int) -> Dictionary:
+	func _spawn(type: int, commander := false) -> Dictionary:
 		var root := Node3D.new()
 		add_child(root)
 		var turret: Node3D = null
@@ -1863,13 +1865,13 @@ class ReplicaPool:
 			0:
 				EnemyTank._build_meshes()
 				var h := MeshInstance3D.new()
-				h.mesh = EnemyTank._hull_mesh
+				h.mesh = EnemyTank._cmd_hull if commander else EnemyTank._hull_mesh
 				root.add_child(h)
 				turret = Node3D.new()
 				turret.position = Vector3(0, 1.45, -0.2)
 				root.add_child(turret)
 				var tm := MeshInstance3D.new()
-				tm.mesh = EnemyTank._turret_mesh
+				tm.mesh = EnemyTank._cmd_turret if commander else EnemyTank._turret_mesh
 				turret.add_child(tm)
 			1:
 				EnemyPlane._build_mesh()

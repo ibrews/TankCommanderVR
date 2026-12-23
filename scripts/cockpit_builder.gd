@@ -69,6 +69,7 @@ static func build(parent: Node3D) -> Dictionary:
 	return out
 
 const DOME_STANDBY := 0.22
+const PLATE := Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0.9781, 0.2079), Vector3(0, -0.2079, 0.9781)), Vector3(-0.28, 0.522, -0.418))   # tilted 12 degrees to the eye
 
 # ------------------------------------------------------------------ static shell
 # The whole interior renders on layer 2, which the sun's cull mask excludes —
@@ -191,6 +192,11 @@ static func _build_static(root: Node3D) -> void:
 	# floor: ammo cans stacked in the rear-left corner
 	MeshKit.box(st, Transform3D(Basis(Vector3.UP, 0.3), Vector3(-0.64, YF + 0.09, 0.40)), Vector3(0.16, 0.14, 0.24), Color(0.30, 0.34, 0.26))
 	MeshKit.box(st, Transform3D(Basis(Vector3.UP, -0.1), Vector3(-0.64, YF + 0.23, 0.36)), Vector3(0.14, 0.12, 0.20), Color(0.33, 0.36, 0.28))
+
+	# score and hint plate over the windscreen. It hangs on the inner face of the
+	# turret's front armour, which reaches 11 cm into the crew space here and hid both
+	# labels when they were on the wall behind it.
+	MeshKit.box(st, PLATE * Transform3D(Basis(), Vector3(0, 0, -0.004)), Vector3(0.62, 0.135, 0.006), Color(0.05, 0.055, 0.05))
 
 	# ---- consoles
 	# front panel slab (gauges mount here), tilted toward player
@@ -431,10 +437,14 @@ static func _build_panel(root: Node3D, out: Dictionary) -> void:
 	out["labels"]["ammo"] = ammo
 	var rockets := _label(root, "RKT 12", Vector3(X0 + 0.11, -0.135, -0.34), -90, 18, 90)
 	out["labels"]["rockets"] = rockets
-	var plaque := _label(root, "WAVE 1    SCORE 0", Vector3(EYE.x, 0.50, Z0 + 0.02), 0, 30)
+	var plaque := _label(root, "WAVE 1    SCORE 0", PLATE * Vector3(0, 0.045, 0.004), 12, 28)
 	out["labels"]["plaque"] = plaque
-	var hint := _label(root, "", Vector3(EYE.x, 0.445, Z0 + 0.02), 0, 16)
-	hint.pixel_size = 0.0003
+	var hint := _label(root, "", PLATE * Vector3(0, -0.018, 0.004), 12, 16)
+	hint.pixel_size = 0.00034
+	hint.outline_size = 8
+	hint.no_depth_test = true
+	hint.render_priority = 5
+	hint.outline_render_priority = 4
 	hint.modulate = Color(1.0, 0.8, 0.35)
 	out["labels"]["hint"] = hint
 

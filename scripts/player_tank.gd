@@ -510,7 +510,7 @@ func _on_game_over() -> void:
 	var c: Dictionary = cockpit["controls"]
 	c["restart"].enabled = true
 	c["restart"].set_highlight(true)
-	cockpit["labels"]["hint"].text = "DESTROYED — PULL YELLOW ROOF HANDLE"
+	cockpit["labels"]["hint"].text = "DESTROYED\nPULL THE YELLOW ROOF HANDLE"
 	fx.smoke_column(global_position + Vector3(0, 2.5, 0), 30.0)
 	Sfx.sting("sting_over")
 	Sfx.vo("vo_gameover", 4, 5.0)
@@ -946,13 +946,13 @@ func fire_cannon(from_stick := false) -> void:
 		if not loaded:
 			Sfx.play_at("click", muzzle.global_position, -6.0)
 			if Game.help_on:
-				cockpit["labels"]["hint"].text = "PULL RED BREECH LEVER TO RELOAD"
+				cockpit["labels"]["hint"].text = "PULL RED BREECH LEVER\nTO RELOAD"
 		NetManager.send_client_event("fire_stick" if from_stick else "fire")
 		return
 	if not loaded:
 		Sfx.play_at("click", muzzle.global_position, -6.0)
 		if _hint_stage >= 3 and Game.help_on:
-			cockpit["labels"]["hint"].text = "PULL RED BREECH LEVER TO RELOAD"
+			cockpit["labels"]["hint"].text = "PULL RED BREECH LEVER\nTO RELOAD"
 		return
 	loaded = false
 	if from_stick:
@@ -1128,7 +1128,7 @@ func _update_hints() -> void:
 				_hint_t = 0.0
 		6:
 			_hint_t += get_physics_process_delta_time()
-			hint.text = "RADIO KNOB = MUSIC  ·  X BUTTON = QUICK-START"
+			hint.text = "RADIO KNOB = MUSIC\nX BUTTON = QUICK-START"
 			if _hint_t > 9.0:
 				_hint_stage = 7
 		7:

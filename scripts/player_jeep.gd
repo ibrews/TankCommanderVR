@@ -44,6 +44,8 @@ func _ready() -> void:
 	_build()
 	MeshKit.add_hull(self, Vector3(1.8, 1.0, 3.6), Vector3(0, 1.0, 0.1))
 	terrain.ignore_ground(self)
+	AimMarker.attach(self, Projectiles.Kind.SHELL, func(): return [gun_pivot.to_global(Vector3(0, 0.08, -2.7)),
+		-gun_pivot.global_basis.z * 95.0 + velocity])
 	engine_p = Sfx.make_loop_player("jeep_loop", self, -4.0, 10.0)
 	engine_p.play()
 	Game.game_restarted.connect(_respawn)
@@ -127,28 +129,18 @@ func _build() -> void:
 	speed_label = Label3D.new()
 	speed_label.text = "0 MPH"
 	speed_label.font_size = 56
-	speed_label.pixel_size = 0.00035
+	speed_label.pixel_size = 0.0006
 	speed_label.modulate = Color(0.5, 0.95, 0.6)
-	speed_label.position = Vector3(0.0, 0.28, -0.34)
+	speed_label.position = Vector3(0.0, 0.0, -0.255)
 	speed_label.rotation.x = deg_to_rad(-20)
 	root.add_child(speed_label)
-	if Game.help_on:
-		var hint := Label3D.new()
-		# "GRIP GUN" dropped from the old text -- there is no grabbable gun
-		# control on the jeep (the rear gun is stick-aimed only); the cannon
-		# fires from the red button or an empty-hand grip squeeze.
-		hint.text = "GRAB WHEEL TO STEER · THROTTLE OR RIGHT TRIGGER\nRIGHT STICK AIMS REAR GUN · RED BTN OR GRIP = CANNON"
-		hint.font_size = 52
-		hint.pixel_size = 0.0004
-		hint.outline_size = 12
-		hint.modulate = Color(1.0, 0.8, 0.35)
-		hint.position = Vector3(0, 0.55, -0.4)
-		root.add_child(hint)
 	CockpitBuilder.set_interior_layer(root)
 	var seat := Node3D.new()
 	seat.position = Vector3(0.0, -0.45, 0.35)
 	root.add_child(seat)
 	cockpit = {"seat_anchor": seat, "eye_local": Vector3(0, 0.72, 0), "controls": {}}
+	HintBoard.attach(self, root, seat.position + cockpit["eye_local"],
+		"GO: RIGHT TRIGGER or RED LEVER\nSTEER: GRAB WHEEL or LEFT STICK\nAIM GUN: RIGHT STICK\nCANNON: SQUEEZE GRIP or RED BUTTON\nMACHINE GUN: HOLD A")
 
 func _physics_process(delta: float) -> void:
 	var gp := global_position

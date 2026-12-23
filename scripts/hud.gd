@@ -30,6 +30,10 @@ func _init(main: Node3D) -> void:
 
 func _ready() -> void:
 	NetManager.notice.connect(notify)
+	# the host announces its waves itself (EnemyManager); a co-op guest only gets the number
+	Game.wave_changed.connect(func(w: int):
+		if w > 0 and Game.mode == Game.Mode.COOP and NetManager.active() and not NetManager.hosting:
+			notify("WAVE %d" % w))
 
 func notify(text: String, seconds := NOTICE_TIME) -> void:
 	var cam := _camera()

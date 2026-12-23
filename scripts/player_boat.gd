@@ -42,6 +42,8 @@ func _init(t: Terrain, p: Projectiles, f: FxPool) -> void:
 func _ready() -> void:
 	_build()
 	MeshKit.add_hull(self, Vector3(2.2, 1.3, 7.2), Vector3(0, 0.6, 0.0))
+	AimMarker.attach(self, Projectiles.Kind.SHELL, func(): return [gun_pivot.to_global(Vector3(0, 0.18, -2.0)),
+		-gun_pivot.global_basis.z * 85.0 + velocity])
 	engine_p = Sfx.make_loop_player("jeep_loop", self, -4.0, 10.0)
 	engine_p.pitch_scale = 0.6
 	engine_p.play()
@@ -129,27 +131,18 @@ func _build() -> void:
 	speed_label = Label3D.new()
 	speed_label.text = "0 KTS"
 	speed_label.font_size = 56
-	speed_label.pixel_size = 0.00035
+	speed_label.pixel_size = 0.0006
 	speed_label.modulate = Color(0.5, 0.95, 0.6)
-	speed_label.position = Vector3(-0.02, 0.35, -0.35)
+	speed_label.position = Vector3(-0.12, 0.40, -0.35)
 	speed_label.rotation.x = deg_to_rad(-16)
 	root.add_child(speed_label)
-	if Game.help_on:
-		var hint := Label3D.new()
-		# "GRAB HELM" not "wheel" (it's a pistol-grip TwoAxisGrip, the jeep has
-		# the actual wheel), and the deck gun's fire method was never stated
-		# anywhere (2026-07-16 docs audit).
-		hint.text = "THROTTLE OR RIGHT TRIGGER · GRAB HELM TO STEER · STICK AIMS GUN · GRIP = FIRE GUN · RED = ROCKETS"
-		hint.font_size = 44
-		hint.pixel_size = 0.0003
-		hint.modulate = Color(1.0, 0.8, 0.35)
-		hint.position = Vector3(0, 0.62, -0.4)
-		root.add_child(hint)
 	CockpitBuilder.set_interior_layer(root)
 	var seat := Node3D.new()
 	seat.position = Vector3(0, -0.25, 0.75)
 	root.add_child(seat)
 	cockpit = {"seat_anchor": seat, "eye_local": Vector3(0, 0.85, -0.05), "controls": {}}
+	HintBoard.attach(self, root, seat.position + cockpit["eye_local"],
+		"GO: RIGHT TRIGGER or RED LEVER\nSTEER: GRAB HELM or LEFT STICK\nAIM GUN: RIGHT STICK\nCANNON: SQUEEZE GRIP   GUNS: HOLD A\nROCKETS: B or RED BUTTON")
 
 func _physics_process(delta: float) -> void:
 	_bob_t += delta

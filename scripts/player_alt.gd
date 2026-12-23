@@ -44,6 +44,8 @@ class Heli:
 	func _ready() -> void:
 		_build()
 		MeshKit.add_hull(self, Vector3(1.5, 1.9, 5.0), Vector3(0, 0, -0.6))
+		AimMarker.attach(self, Projectiles.Kind.MG, func(): return [to_global(Vector3(0, -0.5, -2.2)),
+			-global_basis.z * 220.0 + velocity])
 		engine_p = Sfx.make_loop_player("jeep_loop", self, -2.0, 12.0)
 		engine_p.pitch_scale = 1.6
 		engine_p.play()
@@ -122,14 +124,23 @@ class Heli:
 
 		var cst := MeshKit.begin()
 		# floor tub — kept low, well under the eye/sightline
-		MeshKit.box(cst, Transform3D(Basis(), Vector3(0, -0.42, 0.25)), Vector3(1.05, 0.36, 1.55), Color(0.18, 0.2, 0.19))
+		# (and it stops at the seat's front edge: it used to run on under the nose, so
+		# looking down through the chin glass showed a slab instead of the ground)
+		MeshKit.box(cst, Transform3D(Basis(), Vector3(0, -0.42, 0.56)), Vector3(1.05, 0.36, 0.95), Color(0.18, 0.2, 0.19))
+		# nose: two rails and a cross bar that carry the instrument pod
+		for sx in [-0.5, 0.5]:
+			MeshKit.box(cst, Transform3D(Basis(), Vector3(sx, -0.03, -0.30)), Vector3(0.05, 0.05, 0.75), Color(0.16, 0.17, 0.16))
+		MeshKit.box(cst, Transform3D(Basis(), Vector3(0, -0.03, -0.66)), Vector3(1.05, 0.05, 0.05), Color(0.16, 0.17, 0.16))
+		MeshKit.box(cst, Transform3D(Basis(), Vector3(0, -0.02, -0.42)), Vector3(0.07, 0.07, 0.50), Color(0.16, 0.17, 0.16))
 		# low chin dash — top edge sits well BELOW eye height (eye local y
 		# ~0.57) and its near face is pulled back from the eye so it can't
 		# dominate the frame the way the tank's turret pedestal box briefly
 		# did; gauges mount on its tilted top face, tank-panel style.
-		var dash_y := 0.20
-		var dash_z := 0.62
-		MeshKit.box(cst, Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-22)), Vector3(0, dash_y, dash_z)), Vector3(0.62, 0.09, 0.34), Color(0.20, 0.21, 0.20))
+		# (it sat at z 0.62, level with the pilot's own chest: nobody ever saw the dial
+		# or the altitude)
+		var dash_y := 0.12
+		var dash_z := -0.28
+		MeshKit.box(cst, Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-22)), Vector3(0, dash_y, dash_z)), Vector3(0.44, 0.24, 0.07), Color(0.20, 0.21, 0.20))
 		# side consoles (low, at/below armrest height) instead of a tall
 		# center obstruction — collective sits on the left one
 		MeshKit.box(cst, Transform3D(Basis(), Vector3(-0.46, -0.10, 0.30)), Vector3(0.16, 0.30, 0.55), Color(0.20, 0.21, 0.20))
@@ -155,27 +166,19 @@ class Heli:
 		# real visible glass now (was 0.10 alpha, effectively invisible; a
 		# tinted-but-legible 0.28 reads as glass without hiding the outside).
 		var gm := StandardMaterial3D.new()
-		gm.albedo_color = Color(0.65, 0.85, 0.9, 0.28)
+		gm.albedo_color = Color(0.65, 0.85, 0.9, 0.10)
 		gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		gm.metallic_specular = 0.0
 		gm.cull_mode = BaseMaterial3D.CULL_DISABLED
 		gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		var glass_fwd := MeshInstance3D.new()
 		var gq := QuadMesh.new()
-		gq.size = Vector2(1.0, 1.15)
+		gq.size = Vector2(1.0, 0.97)   # fills the door-frame-sized canopy opening exactly
 		glass_fwd.mesh = gq
 		glass_fwd.material_override = gm
-		glass_fwd.position = Vector3(0, 0.85, -0.55)
-		glass_fwd.rotation.x = deg_to_rad(-18)  # gentle rake, stays well clear of the eye's forward+down sightline
+		# in the frame. Floating half a metre ahead of it, its edges read as a blue card.
+		glass_fwd.position = Vector3(0, 0.49, 0.05)
 		root.add_child(glass_fwd)
-		var glass_chin := MeshInstance3D.new()
-		var gq2 := QuadMesh.new()
-		gq2.size = Vector2(0.9, 0.6)
-		glass_chin.mesh = gq2
-		glass_chin.material_override = gm
-		glass_chin.position = Vector3(0, 0.02, -0.15)
-		glass_chin.rotation.x = deg_to_rad(90)  # near-horizontal chin bubble, looks straight down/forward-down
-		root.add_child(glass_chin)
 
 		# ---- instrument panel on the dash top (same recipe as CockpitBuilder
 		# ._build_panel(): tilted slab, gauge-face quad from the shared
@@ -187,13 +190,13 @@ class Heli:
 		# contradicting its own label. Altitude stays on the alt_label
 		# Label3D readout instead (exact digits, no mismatched dial face).
 		var panel := Node3D.new()
-		panel.position = Vector3(0, dash_y + 0.048, dash_z - 0.11)
+		panel.position = Vector3(-0.11, dash_y + 0.018, dash_z + 0.042)
 		panel.rotation.x = deg_to_rad(-22)
 		root.add_child(panel)
 		var needles := {}
 		var face := MeshInstance3D.new()
 		var qm := QuadMesh.new()
-		qm.size = Vector2(0.15, 0.15)
+		qm.size = Vector2(0.18, 0.18)
 		face.mesh = qm
 		var m := StandardMaterial3D.new()
 		m.albedo_texture = load("res://assets/tex/gauge_speed.png")
@@ -264,12 +267,12 @@ class Heli:
 		root.add_child(avionics)
 
 		# ---- captions — every control gets a Label3D, same as CockpitBuilder
-		_heli_label(root, "COLLECTIVE", Vector3(-0.46, -0.22, 0.50), -90, 12)
-		_heli_label(root, "THROTTLE", Vector3(-0.46, -0.10, -0.10), 0, 12)
-		_heli_label(root, "ROCKETS", Vector3(-0.46, -0.06, 0.10), 0, 12)
-		_heli_label(root, "CYCLIC", Vector3(0.15, -0.12, 0.36), -90, 12)
-		_heli_label(root, "AVIONICS", Vector3(0.46, -0.06, 0.10), 0, 12)
-		_heli_label(root, "PEDALS", Vector3(0.0, -0.60, 0.22), 0, 12)
+		_heli_label(root, "LIFT", Vector3(-0.46, 0.056, 0.50), -90, 12)
+		_heli_label(root, "THROTTLE", Vector3(-0.46, -0.02, -0.02), -30, 9)
+		_heli_label(root, "ROCKETS", Vector3(-0.46, 0.056, 0.10), -60, 10)
+		_heli_label(root, "FLY", Vector3(0.15, 0.26, 0.10), -30, 10)
+		_heli_label(root, "LIGHTS", Vector3(0.46, 0.056, 0.10), -60, 10)
+		_heli_label(root, "PEDALS", Vector3(0.0, -0.50, 0.02), -60, 12)
 
 		# ---- interior lighting: OmniLight3D on render layer 2 (excluded from
 		# the exterior sun's cull mask — see main.gd's `~2` masks), gated on
@@ -291,10 +294,11 @@ class Heli:
 
 		alt_label = Label3D.new()
 		alt_label.text = "ALT 0"
-		alt_label.font_size = 56
-		alt_label.pixel_size = 0.00035
+		alt_label.font_size = 64
+		alt_label.pixel_size = 0.0005
+		alt_label.outline_size = 10
 		alt_label.modulate = Color(0.4, 0.95, 0.5)
-		alt_label.position = Vector3(0, dash_y + 0.14, dash_z - 0.11)
+		alt_label.position = Vector3(0.10, dash_y + 0.018, dash_z + 0.045)
 		alt_label.rotation.x = deg_to_rad(-22)
 		root.add_child(alt_label)
 
@@ -309,14 +313,16 @@ class Heli:
 				"pedal_l": ped_l, "pedal_r": ped_r, "rockets": rkt, "avionics": avionics},
 			"needles": needles, "dome_light": dome,
 		}
+		HintBoard.attach(self, root, SEAT_POS + EYE_L,
+			"UP/DOWN, TURN: LEFT STICK\nFLY: RIGHT STICK or GRAB RED STICK\nROCKETS: SQUEEZE GRIP\nMACHINE GUN: HOLD A\nGET OUT: HOLD LEFT TRIGGER")
 
 	static func _heli_label(root: Node3D, text: String, pos: Vector3, pitch_deg := 0.0, size := 12) -> Label3D:
 		var l := Label3D.new()
 		l.text = text
 		l.font_size = size * 4
-		l.pixel_size = 0.0002
+		l.pixel_size = 0.0004
 		l.modulate = Color(0.92, 0.94, 0.90)
-		l.outline_size = 0
+		l.outline_size = 8
 		l.position = pos
 		l.rotation_degrees = Vector3(pitch_deg, 0, 0)
 		root.add_child(l)
@@ -367,7 +373,7 @@ class Heli:
 		engine_p.pitch_scale = 1.3 + collective * 0.6
 		var alt := global_position.y - gh
 		var spd_kmh := Vector2(velocity.x, velocity.z).length() * 3.6
-		alt_label.text = "ALT %d   LIFT %d%%" % [int(alt), int(collective * 100)]
+		alt_label.text = "ALT %d\nSPD %d\nLIFT %d%%" % [int(alt), int(spd_kmh), int(collective * 100)]
 		if _needles.has("speed"):
 			# gauge_speed.png reads 0..40 KM/H; needle convention matches
 			# player_tank.gd's _needle(): rotation.z = -(225 + 270*frac) deg
