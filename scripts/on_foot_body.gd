@@ -112,7 +112,15 @@ func _physics_process(delta: float) -> void:
 		flat = flat.normalized() * terrain.arena_radius
 		var y := maxf(global_position.y, terrain.height(flat.x, flat.y) + 0.05)
 		var carried := velocity
-		_move_to(Vector3(flat.x, y, flat.y), global_basis)
+		var head := camera_node.global_position
+		if Vector2(head.x - global_position.x, head.z - global_position.z).length() > 0.6 \
+				and Vector2(head.x, head.z).length() < terrain.arena_radius:
+			# A rock on the rim keeps shoving the body outside. Carrying the view along
+			# with every correction dragged the player metres away from their own body,
+			# so bring the body back under the head instead.
+			global_position = Vector3(head.x, maxf(global_position.y, terrain.height(head.x, head.z) + 0.05), head.z)
+		else:
+			_move_to(Vector3(flat.x, y, flat.y), global_basis)
 		velocity = Vector3(0, carried.y, 0)
 	# never leave the player under the map, however they got there
 	var ground := terrain.height(global_position.x, global_position.z)
