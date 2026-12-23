@@ -31,7 +31,10 @@ func _log(check: String, ok: bool, detail: String = "") -> void:
 func _ready() -> void:
 	main_inst = load("res://scenes/main.tscn").instantiate()
 	add_child(main_inst)
-	await get_tree().create_timer(1.0).timeout
+	# The splash screen delays the menu; wait for it instead of guessing a time.
+	var deadline := Time.get_ticks_msec() + 20000
+	while main_inst.menu == null and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
 	await _test_solo_flow()
 	await _test_coop_vs_menu_wiring()
 	_print_summary()
