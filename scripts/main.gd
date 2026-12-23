@@ -33,11 +33,15 @@ var _pause_lobby: MainMenu = null
 # it belongs to a mission that is already over.
 var _mission_serial := 0
 var _mission_time := 0        # time of day the running mission was built with
+const Hud := preload("res://scripts/hud.gd")
+var hud: Hud
 
 func _ready() -> void:
 	add_to_group("main")
 	_setup_environment()
 	_setup_rig()
+	hud = Hud.new(self)
+	add_child(hud)
 	var args := OS.get_cmdline_user_args()
 	# Test/automation hooks below all assume to_menu()/start_game() has
 	# already run synchronously by the end of _ready() (menu exists at frame

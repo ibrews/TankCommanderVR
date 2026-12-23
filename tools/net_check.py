@@ -91,6 +91,7 @@ class Relay:
             await ws.close(4001, "room full")
             return
         me = {"id": str(uuid.uuid4()), "host": len(room) == 0, "color": len(room), "ws": ws}
+        # (the eviction above keeps "empty" and "has no host" the same thing)
         roster = [{"id": m["id"], "color": m["color"]} for m in room.values()]
         room[ws] = me
         await self.send(ws, {"type": "welcome", "id": me["id"], "color": me["color"],
@@ -806,6 +807,101 @@ async def relay_full(ctx):
     ctx.expect((await h.state())["has_player"] and (await g.state())["client"], "existing game disturbed")
 
 
+async def guest_kills_host(ctx, h, g, total):
+    await h.wait(lambda s: s["alive"], 10, "host alive before death %d" % total)
+    await g.ev("NetManager.remote_vehicle.take_damage(500.0, Vector3(0, 0, 0))")
+    await g.wait(lambda s: s["my_kills"] == total, 6, "guest credited kill %d" % total)
+    await h.wait(lambda s: s["their_kills"] == total, 6, "host counts death %d" % total)
+
+
+async def match_flow(ctx, guest_lan):
+    """First to 5 ends the match, both see the result, a new one starts."""
+    h, g = await pair(ctx, "versus", guest_lan=guest_lan, host_vehicle="tank", guest_vehicle="jeep")
+    await h.wait(lambda s: s["remote"] == REMOTE_TYPE["jeep"], 8, "replica")
+    await g.wait(lambda s: s["remote"] == REMOTE_TYPE["tank"], 8, "replica")
+    # one death the other way, so the two views of the score differ
+    await g.ev("Game.damage_player(999.0)")
+    await h.wait(lambda s: s["my_kills"] == 1, 6, "host credited a kill")
+    await g.wait(lambda s: s["their_kills"] == 1 and s["my_kills"] == 0, 6, "guest mirrors it")
+    await asyncio.sleep(1.0)
+    ctx.expect((await h.state())["my_kills"] == 1, "one death scored more than once")
+    await g.ev("Game.restart()")
+    for n in range(1, 5):
+        await guest_kills_host(ctx, h, g, n)
+        await h.ev("Game.restart()")
+    # changing vehicle mid-match keeps the score
+    await g.pause()
+    await g.ev('menu.set("sel_vehicle", %d)' % VEHICLE_INDEX["boat"])
+    await g.press("start")
+    await h.wait(lambda s: s["remote"] == REMOTE_TYPE["boat"], 10, "host sees the new vehicle")
+    await g.wait(lambda s: s["my_kills"] == 4 and s["their_kills"] == 1 and s["round_active"], 8, "score survives a vehicle swap")
+    ctx.expect(not (await h.state())["match_over"], "match ended before anyone reached 5")
+
+    await guest_kills_host(ctx, h, g, 5)
+    hs = await h.wait(lambda s: s["match_over"] and s["board"], 6, "host result board")
+    gs = await g.wait(lambda s: s["match_over"] and s["board"], 6, "guest result board")
+    ctx.expect("YOU LOSE" in hs["board"] and "YOU WIN" in gs["board"], "boards: host %r guest %r" % (hs["board"], gs["board"]))
+    for s, who, you, them in ((hs, "host", 1, 5), (gs, "guest", 5, 1)):
+        ctx.expect("%s  %d" % (s["name"], you) in s["board"] and "%s  %d" % (s["peer_name"], them) in s["board"],
+                   "%s board has the wrong score: %r" % (who, s["board"]))
+        ctx.expect("NEXT MATCH IN" in s["board"], "%s board has no countdown: %r" % (who, s["board"]))
+        ctx.expect(not s["round_active"], "%s clock still running after the result" % who)
+    # nothing counts between matches
+    await h.wait(lambda s: s["alive"], 10, "host respawns during the break")
+    await g.ev("NetManager.remote_vehicle.take_damage(500.0, Vector3(0, 0, 0))")
+    await asyncio.sleep(0.6)
+    hs, gs = await h.state(), await g.state()
+    ctx.expect(hs["alive"] and hs["hp"] > 99, "damage landed between matches")
+    ctx.expect((gs["my_kills"], gs["their_kills"]) == (5, 1), "score changed between matches")
+
+    fresh = lambda s: (not s["match_over"] and s["board"] == "" and s["round_active"] and s["alive"]
+                       and s["hp"] > 99 and s["my_kills"] == 0 and s["their_kills"] == 0 and s["round_left"] > 290)
+    await h.wait(fresh, 15, "host starts the next match")
+    await g.wait(fresh, 6, "guest follows into the next match")
+    await asyncio.sleep(1.5)
+    hs, gs = await h.state(), await g.state()
+    ctx.expect(dist(hs["pos"], gs["pos"]) > 20.0, "players not back at their spawns")
+    ctx.expect(hs["remote"] == REMOTE_TYPE["boat"] and gs["remote"] == REMOTE_TYPE["tank"], "replica missing in the new match")
+
+    # the clock running out ends a match too; level scores are a draw
+    await h.ev('Game.set("round_left", 0.5)')
+    await h.wait(lambda s: s["match_over"] and "DRAW" in s["board"], 6, "host draw board")
+    await g.wait(lambda s: s["match_over"] and "DRAW" in s["board"], 6, "guest draw board")
+    # the opponent leaves during the countdown
+    await g.quit_to_menu()
+    ctx.expect((await g.state())["board"] == "", "result board followed the guest to the hangar")
+    await h.wait(lambda s: not s["has_player"] and not s["match_over"] and s["board"] == "", 8, "host drops the board")
+    await g.join()
+    await g.wait(joined(VERSUS), 20, "rejoined")
+    await g.wait(fresh, 10, "a fresh match for the rejoiner")
+
+
+async def lan_match(ctx):
+    await match_flow(ctx, True)
+
+
+async def relay_match(ctx):
+    await match_flow(ctx, False)
+
+
+async def team_match(ctx):
+    h, g = await pair(ctx, "versus")
+    await h.wait(lambda s: s["remote"] == REMOTE_TYPE["tank"], 8, "replica")
+    await g.wait(lambda s: s["remote"] == REMOTE_TYPE["tank"], 8, "replica")
+    await guest_kills_host(ctx, h, g, 1)
+    await h.ev("NetManager.host_set_team_mode(true)")
+    await g.wait(lambda s: s["team_mode"] and s["blue"] == 1 and s["red"] == 0, 6, "earlier kills carry into team scores")
+    await h.ev("Game.restart()")
+    for n in range(2, 6):
+        await guest_kills_host(ctx, h, g, n)
+        await h.ev("Game.restart()")
+    hs = await h.wait(lambda s: s["match_over"] and s["board"], 6, "host board")
+    gs = await g.wait(lambda s: s["match_over"] and s["board"], 6, "guest board")
+    for s, who in ((hs, "host"), (gs, "guest")):
+        ctx.expect("BLUE WINS" in s["board"] and (s["red"], s["blue"]) == (0, 5),
+                   "%s team result wrong: %r %s-%s" % (who, s["board"], s["red"], s["blue"]))
+
+
 async def relay_hostless_room(ctx):
     """The host has gone but a guest socket is still sitting in the room."""
     old_host = await connect(ctx.relay_url + "/main")
@@ -839,6 +935,7 @@ SCENARIOS = {
     "relay_socket_drop": relay_socket_drop, "relay_outage": relay_outage,
     "relay_occupied": relay_occupied, "relay_full": relay_full,
     "relay_hostless_room": relay_hostless_room,
+    "lan_match": lan_match, "relay_match": relay_match, "team_match": team_match,
 }
 
 

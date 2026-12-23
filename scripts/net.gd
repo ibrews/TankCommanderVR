@@ -262,6 +262,7 @@ func leave() -> void:
 		_crew_avatar.queue_free()
 	_crew_avatar = null
 	Game.round_active = false
+	Game.clear_match()
 	Game.peer_name = ""
 	Game.peer_vehicle = ""
 	Game.team_mode = false
@@ -354,8 +355,7 @@ func _on_guest_joined() -> void:
 	# The round clock and score belong to the pairing. It was running (or had
 	# already expired, ending the round on arrival) while the host waited alone.
 	if Game.state == Game.GState.PLAYING:
-		Game.start_round(Game.round_len)
-		_broadcast_round(Game.round_left, true, Game.team_mode, 0, 0)
+		_begin_match()
 	_send_hello()
 	if _transport == Transport.RELAY:
 		# the beacon tells a Wi-Fi guest what to load; this is how an online one learns
@@ -375,6 +375,9 @@ func _drop_guest() -> void:
 	Game.peer_name = ""
 	Game.peer_vehicle = ""
 	_refresh_name_billboards()
+	# a result board for an opponent who is gone would count down to nobody
+	if Game.match_over:
+		Game.start_round(Game.round_len)
 
 # ----------------------------------------------- host: parked in the online room
 func _standby_process(delta: float) -> void:
@@ -531,6 +534,7 @@ func _process(delta: float) -> void:
 		if _search_t <= 0.0:
 			print("[net] no LAN host; falling back to relay room '%s'" % RELAY_ROOM)
 			_start_relay()
+	_match_tick(delta)
 	# relay pump: reconnect countdown + poll + snapshots handled below
 	if _transport == Transport.RELAY:
 		_relay_process(delta)
@@ -658,6 +662,7 @@ func _relay_recv(bytes: PackedByteArray) -> void:
 				return
 			if client:
 				_reset_crew()   # the host reset its seats when we dropped
+				Game.clear_match()   # ...and its match
 			else:
 				client = true
 				_awaiting_session = true
@@ -839,8 +844,14 @@ func _relay_apply_evt(env: Dictionary) -> void:
 		"s_round":
 			s_round(float(env.get("left", 0.0)), bool(env.get("active", false)),
 				bool(env.get("tmode", false)), int(env.get("red", 0)), int(env.get("blue", 0)))
-		"s_round_end":
-			s_round_end(int(env.get("red", 0)), int(env.get("blue", 0)))
+		"s_score":
+			s_score(int(env.get("hk", 0)), int(env.get("gk", 0)), int(env.get("red", 0)),
+				int(env.get("blue", 0)))
+		"s_match_over":
+			s_match_over(int(env.get("hk", 0)), int(env.get("gk", 0)), int(env.get("red", 0)),
+				int(env.get("blue", 0)), float(env.get("brk", 0.0)))
+		"s_match_start":
+			s_match_start()
 		# host god-mode + seat-swap — relay counterparts of the authority RPCs
 		# (2026-07-16 MP audit: these five had no relay path at either end)
 		"s_session":
@@ -1092,13 +1103,10 @@ func setup_versus(world: Node3D, t: Terrain, p: Projectiles, f: FxPool, my_tank:
 	_versus_world = world
 	_place_versus_spawn(my_tank)
 	Sfx.vo("robot_versus_2", 3, 20.0)  # "Round begin. Fight!"
-	if client:
-		Game.my_kills = 0
-		Game.their_kills = 0
-	# host arms the shared round clock; the client mirrors it via s_round()
+	# The host arms the shared round clock and owns the tally; a guest mirrors
+	# both (s_round, s_score) and gets them again in answer to its hello.
 	if hosting:
-		Game.start_round(Game.round_len)
-		_broadcast_round(Game.round_left, true, Game.team_mode, 0, 0)
+		_begin_match()
 	# Opponent's replica is built lazily once we know their vehicle type (see
 	# v_hello/_ensure_remote_vehicle) -- each peer can pick a DIFFERENT vehicle
 	# in versus, so there's nothing correct to build synchronously here.
@@ -1186,34 +1194,34 @@ func _ensure_remote_vehicle() -> void:
 		else Vector3(s.x, terrain.height(s.x, s.y) + 0.04, s.y)
 	_spawn_name_billboard(remote_vehicle, their_id(), Vector3(0, 2.4, 0))
 
+# Only the host counts. A guest reports its own death and waits for s_score, so
+# the two headsets can never hold different tallies.
 func _on_versus_death() -> void:
 	if Game.mode != Game.Mode.VERSUS or not active():
 		return
-	if has_player():   # dying while waiting for an opponent scores nothing
+	# dying while waiting for an opponent, or after the result, scores nothing
+	if has_player() and not Game.match_over:
 		if _transport == Transport.RELAY:
 			_relay_send({"type": "evt", "e": "v_i_died", "echo": false})
 		else:
 			v_i_died.rpc()
-		Game.their_kills += 1
-		# team mode: my death is a point for the OTHER team (the killer's)
-		if Game.team_mode:
-			Game.add_team_score(_other_team(Game.my_team), 1)
-		Game.kills_changed.emit()
+		if hosting:
+			_count_kill(false)
 	get_tree().create_timer(4.0).timeout.connect(func():
 		if Game.state == Game.GState.PLAYING and Game.mode == Game.Mode.VERSUS \
 				and active() and not Game.alive:
 			Game.restart())
 
+# The other side died: on the guest this is only the fanfare.
 @rpc("any_peer", "reliable")
 func v_i_died() -> void:
-	Game.my_kills += 1
-	# team mode: I killed them, my team scores
-	if Game.team_mode:
-		Game.add_team_score(Game.my_team, 1)
-	Game.kills_changed.emit()
+	if Game.match_over:
+		return
 	Sfx.vo("vo_kill", 2, 5.0)
 	if fx and _live(remote_vehicle):
 		fx.explosion(remote_vehicle.global_position + Vector3(0, 1.5, 0), true, tank.global_position if tank else Vector3.ZERO)
+	if hosting:
+		_count_kill(true)
 
 @rpc("any_peer", "unreliable_ordered")
 func s_versus_state(t: Transform3D, aim_yaw: float, aim_pitch: float, head_rel := Transform3D(),
@@ -1248,7 +1256,12 @@ func send_damage(amount: float) -> void:
 
 @rpc("any_peer", "reliable")
 func v_damage(amount: float) -> void:
-	Game.damage_player(amount / Game.diff(0.6, 1.0, 1.35))  # undo diff scale: pvp is symmetric
+	var pvp := amount / Game.diff(0.6, 1.0, 1.35)  # undo diff scale: pvp is symmetric
+	# through the vehicle, so the victim hears and feels the hit
+	if _live(tank) and tank.has_method("take_damage"):
+		tank.take_damage(pvp, tank.global_position + Vector3(0, 1.2, 0))
+	else:
+		Game.damage_player(pvp)
 
 func _other_team(t: int) -> int:
 	return Game.Team.BLUE if t == Game.Team.RED else Game.Team.RED
@@ -1266,13 +1279,12 @@ func tick_round(_delta: float) -> void:
 		_broadcast_round(Game.round_left, Game.round_active, Game.team_mode,
 			int(Game.team_score.get(Game.Team.RED, 0)), int(Game.team_score.get(Game.Team.BLUE, 0)))
 	if Game.round_active and Game.round_left <= 0.0:
-		Game.round_active = false
-		# Each peer computes its OWN tally (my_kills/their_kills are per-peer,
-		# so a pre-baked "YOU/THEM" summary would be backwards on the client).
-		# Team scores are symmetric, so we hand those over for the client to
-		# use; the client still calls round_tally() itself.
-		_broadcast_round_end(int(Game.team_score.get(Game.Team.RED, 0)), int(Game.team_score.get(Game.Team.BLUE, 0)))
-		Game.round_ended.emit(Game.round_tally())
+		if Game.mode == Game.Mode.VERSUS:
+			_end_match()      # time up: most kills wins
+		else:
+			# co-op's clock is only a countdown: there is no score to settle
+			Game.round_active = false
+			_broadcast_round(0.0, false, Game.team_mode, 0, 0)
 
 # Both callers of s_round/s_round_end (above, plus setup_coop()/setup_versus()'s
 # initial arm) used to call .rpc() unconditionally -- harmless the moment
@@ -1294,31 +1306,107 @@ func _broadcast_round(left: float, active: bool, team_mode: bool, red: int, blue
 	else:
 		s_round.rpc(left, active, team_mode, red, blue)
 
-func _broadcast_round_end(red: int, blue: int) -> void:
-	if _transport == Transport.RELAY:
-		_relay_send({"type": "evt", "e": "s_round_end", "red": red, "blue": blue, "echo": false})
-	else:
-		s_round_end.rpc(red, blue)
-
 # Client mirror of the authoritative round state. Never ticks down here.
 @rpc("authority", "unreliable_ordered")
 func s_round(left: float, active: bool, team_mode: bool, red: int, blue: int) -> void:
-	if left > Game.round_left + 2.0:
-		# the host started a fresh round: our own tally starts over too
-		Game.my_kills = 0
-		Game.their_kills = 0
-		Game.kills_changed.emit()
+	if Game.match_over:
+		return       # a clock update that was still in flight
 	Game.round_left = left
 	Game.round_active = active
 	Game.team_mode = team_mode
 	Game.team_score = {Game.Team.RED: red, Game.Team.BLUE: blue}
 	Game.round_state_changed.emit()
 
-@rpc("authority", "reliable")
-func s_round_end(red: int, blue: int) -> void:
+# ---------------------------------------------------------------- match flow
+# Versus: first to Game.WIN_KILLS, or most kills when the clock runs out. The
+# host decides both the end of a match and the start of the next one.
+func _begin_match() -> void:
+	Game.start_round(Game.round_len)
+	if has_player():
+		if _transport == Transport.RELAY:
+			_relay_send({"type": "evt", "e": "s_match_start", "echo": false})
+		else:
+			s_match_start.rpc()
+	_broadcast_round(Game.round_left, true, Game.team_mode, 0, 0)
+	_broadcast_score()
+	Game.kills_changed.emit()
+
+func _count_kill(by_host: bool) -> void:
+	if by_host:
+		Game.my_kills += 1
+	else:
+		Game.their_kills += 1
+	# 1 v 1: each death is a point for the other player's team
+	if Game.team_mode:
+		Game.add_team_score(Game.my_team if by_host else _other_team(Game.my_team), 1)
+	Game.kills_changed.emit()
+	_broadcast_score()
+	if Game.match_won():
+		_end_match()
+
+func _end_match() -> void:
+	_broadcast_match_over(Game.MATCH_BREAK)
+	_show_match_result(Game.MATCH_BREAK)
+
+func _show_match_result(break_left: float) -> void:
+	var already := Game.match_over
 	Game.round_active = false
+	Game.match_over = true
+	Game.match_break_left = break_left
+	Game.match_summary = Game.round_tally()   # this peer's point of view
+	if not already:
+		Game.round_ended.emit(Game.match_summary)
+
+# Both count the break down for the board; only the host ends it.
+func _match_tick(delta: float) -> void:
+	if not Game.match_over or Game.state != Game.GState.PLAYING or Game.mode != Game.Mode.VERSUS:
+		return
+	Game.match_break_left = maxf(0.0, Game.match_break_left - delta)
+	if hosting and Game.match_break_left <= 0.0:
+		_begin_match()
+		Game.restart()     # fresh vehicle, full health, back to the spawn
+
+func _broadcast_score() -> void:
+	if not has_player():
+		return
+	var red := int(Game.team_score.get(Game.Team.RED, 0))
+	var blue := int(Game.team_score.get(Game.Team.BLUE, 0))
+	if _transport == Transport.RELAY:
+		_relay_send({"type": "evt", "e": "s_score", "hk": Game.my_kills, "gk": Game.their_kills,
+			"red": red, "blue": blue, "echo": false})
+	else:
+		s_score.rpc(Game.my_kills, Game.their_kills, red, blue)
+
+func _broadcast_match_over(break_left: float) -> void:
+	if not has_player():
+		return
+	var red := int(Game.team_score.get(Game.Team.RED, 0))
+	var blue := int(Game.team_score.get(Game.Team.BLUE, 0))
+	if _transport == Transport.RELAY:
+		_relay_send({"type": "evt", "e": "s_match_over", "hk": Game.my_kills, "gk": Game.their_kills,
+			"red": red, "blue": blue, "brk": break_left, "echo": false})
+	else:
+		s_match_over.rpc(Game.my_kills, Game.their_kills, red, blue, break_left)
+
+@rpc("authority", "reliable")
+func s_score(host_kills: int, guest_kills: int, red: int, blue: int) -> void:
+	Game.my_kills = guest_kills
+	Game.their_kills = host_kills
 	Game.team_score = {Game.Team.RED: red, Game.Team.BLUE: blue}
-	Game.round_ended.emit(Game.round_tally())  # client's own perspective
+	Game.kills_changed.emit()
+	Game.round_state_changed.emit()
+
+@rpc("authority", "reliable")
+func s_match_over(host_kills: int, guest_kills: int, red: int, blue: int, break_left: float) -> void:
+	s_score(host_kills, guest_kills, red, blue)
+	_show_match_result(break_left)
+
+@rpc("authority", "reliable")
+func s_match_start() -> void:
+	var was_over := Game.match_over
+	Game.clear_match()
+	if was_over and Game.state == Game.GState.PLAYING:
+		Game.restart()
 
 # ================================================================ host god-mode
 # One small "any_peer authority-checked" surface: only the host acts on these,
@@ -1365,8 +1453,12 @@ func host_set_team_mode(on: bool) -> void:
 	Game.team_mode = on
 	# host RED, client BLUE (only meaningful once teams are on)
 	Game.my_team = Game.Team.RED if hosting else Game.Team.BLUE
+	# teams switched on mid-match: the points already scored come along
+	if on:
+		Game.team_score = {Game.Team.RED: Game.my_kills, Game.Team.BLUE: Game.their_kills}
 	Game.round_state_changed.emit()
 	if has_player():
+		_broadcast_score()
 		if _transport == Transport.RELAY:
 			_relay_send({"type": "evt", "e": "s_team_mode", "on": on, "echo": false})
 		else:
@@ -1393,6 +1485,7 @@ func _apply_session_change(mode: int, level_id: String, diff: int, mutator: Stri
 	# a pause board open across the change showed the old mission, and its START
 	# then left the session
 	Game.set_paused(false)
+	Game.clear_match()
 	Game.endless = false
 	Game.mode = mode
 	Game.level_id = level_id
@@ -1463,6 +1556,10 @@ func v_hello(pname: String, _team: int, tmode: bool, p_vehicle := "tank") -> voi
 	# picked something else on a reconnect) their replica.
 	if Game.mode == Game.Mode.VERSUS:
 		_ensure_remote_vehicle()
+		if hosting:
+			_broadcast_score()
+			if Game.match_over:
+				_broadcast_match_over(Game.match_break_left)
 
 # Label3D billboard over a peer's head/turret — same idiom as
 # energy_drink.gd's brand label (Label3D, billboard-enabled, no depth cull).

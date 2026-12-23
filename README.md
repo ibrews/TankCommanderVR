@@ -61,8 +61,9 @@ grenade. **Co-op** over LAN or an online relay fallback: one headset drives
 a shared round clock and score — both players render as full Rec-Room-style
 procedural avatars (hip/head/hand IK, no imported skeletal assets) to each
 other, on-foot or seated, with player names and team colors. **Versus**:
-tank, jeep, boat, or plane duel, first to five, with a live round timer/
-scoreboard and host god-mode (change map/mode/difficulty, spawn bots on the
+tank, jeep, boat, or plane duel, first to five (or most kills when the
+five-minute clock ends), then a result board in the cockpit and a new match
+after a short countdown, with a live round timer/scoreboard and host god-mode (change map/mode/difficulty, spawn bots on the
 fly). No LAN host nearby? The game falls back to an online relay room
 automatically. New players get voice coaching and cockpit hints — veterans
 can switch **HELP: OFF** in the menu and the tank computer stops repeating
