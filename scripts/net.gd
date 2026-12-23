@@ -280,7 +280,9 @@ func _start_relay(cfg := {}) -> void:
 
 func _relay_open() -> void:
 	_relay = WebSocketPeer.new()
-	var url := "%s/%s" % [RELAY_URL, RELAY_ROOM]
+	# Tests set TCVR_RELAY_URL so they never join the live room players use.
+	var base := OS.get_environment("TCVR_RELAY_URL")
+	var url := "%s/%s" % [base if base != "" else RELAY_URL, RELAY_ROOM]
 	var err := _relay.connect_to_url(url)
 	if err != OK:
 		push_warning("[net] relay connect_to_url failed: %s" % err)

@@ -40,6 +40,11 @@ var _hovered: Dictionary = {}
 var _status: Label3D = null
 # log upload plumbing
 const LOG_URL := "https://tank-commander.alexcoulombe.workers.dev/logs"
+
+# Tests set TCVR_LOG_URL so test runs are never uploaded as player logs.
+static func _log_url() -> String:
+	var override := OS.get_environment("TCVR_LOG_URL")
+	return override if override != "" else LOG_URL
 const LOG_PATH := "user://logs/godot.log"
 const LOGS_DIR := "user://logs"
 # Marks the last ROTATED (previous-run) log we already auto-shipped, so a
@@ -274,7 +279,7 @@ func _post_log(http: HTTPRequest, body: String, kind: String) -> Error:
 	var dev := OS.get_unique_id()
 	if dev.is_empty():
 		dev = OS.get_model_name()
-	var url := "%s?device=%s&kind=%s" % [LOG_URL, dev.uri_encode(), kind]
+	var url := "%s?device=%s&kind=%s" % [_log_url(), dev.uri_encode(), kind]
 	return http.request(url, ["Content-Type: text/plain"], HTTPClient.METHOD_POST, body)
 
 # Crash-safety net for "we kept crashing"/"I kept getting disconnected"

@@ -23,7 +23,7 @@ CHECKS = {
     "controls": ("tools/control_regression.gd", "scenes/control_regression.tscn", [], 120),
     "reach": ("tools/reach_audit.gd", "scenes/reach_audit.tscn", [], 120),
     "qa": ("scripts/gameplay_qa.gd", "scenes/gameplay_qa.tscn", [], 240),
-    "chaos": ("tools/chaos_soak.gd", "scenes/chaos_soak.tscn", [], 1500),
+    "chaos": ("tools/chaos_soak.gd", "tools/chaos_soak.tscn", [], 1500),
 }
 
 # Lines that mean the game's own code broke.
@@ -60,7 +60,9 @@ def main():
         profile = out / "profile" / name
         shutil.rmtree(profile, ignore_errors=True)
         profile.mkdir(parents=True)
-        env = dict(os.environ, APPDATA=str(profile), XDG_DATA_HOME=str(profile))
+        # Dead endpoints: checks must never reach the live relay or log store.
+        env = dict(os.environ, APPDATA=str(profile), XDG_DATA_HOME=str(profile),
+                   TCVR_RELAY_URL="ws://127.0.0.1:9/ws", TCVR_LOG_URL="http://127.0.0.1:9/logs")
         # --xr-mode off: otherwise Godot blocks on whatever OpenXR runtime the
         # machine has active when no headset is connected.
         cmd = [args.godot, "--headless", "--xr-mode", "off", "--path", str(project), scene]
