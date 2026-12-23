@@ -36,6 +36,7 @@ const LAN_CONNECT_TIMEOUT := 8.0           # beacon heard but ENet never connect
 const SESSION_WAIT := 8.0                  # online guest: the host must say what to load
 const STANDBY_RETRY := 15.0                # host: how often to try the online room again
 const CLOSE_ROOM_FULL := 4001              # worker.js's close code for a third player
+const CLOSE_HOST_GONE := 4002              # ...and for a guest left in a hostless room
 const RELAY_CONNECT_TIMEOUT := 6.0         # Godot can sit in CONNECTING for ever
 const JOIN_RETRIES := 3                    # JOIN: give up sooner than a live game does
 const RECONNECT_MAX := 6                   # attempts before giving up
@@ -588,6 +589,9 @@ func _relay_process(delta: float) -> void:
 		# packets on close, so the close code is what actually reaches us.
 		if _relay.get_close_code() == CLOSE_ROOM_FULL:
 			_on_room_full()
+			return
+		if client and _relay.get_close_code() == CLOSE_HOST_GONE:
+			_end_session("host left — session ended")
 			return
 		if hosting:
 			# Our own link dropped; the worker tells the guest 'host_left'. Keep

@@ -18,6 +18,9 @@
 // don't pin the Durable Object in memory. Per-socket metadata (id, color)
 // rides on tags so it survives hibernation.
 
+// Close code for a guest left behind in a room whose host is gone (net.gd).
+const CLOSE_HOST_GONE = 4002;
+
 const COLORS = [0xff5566, 0x55ddff, 0xffe066, 0x8fff8f, 0xc98fff, 0xff9f4d];
 
 function hslToHex(h, s, l) {
@@ -39,9 +42,16 @@ export class Room {
 
   // Assign each connected socket a distinct color from the palette; fall back
   // to a generated hue past 6 concurrent players.
+  // Sockets that are really in the room: getWebSockets() also returns ones
+  // turned away as 'full' and ones still closing.
+  members() {
+    return this.state.getWebSockets().filter(ws =>
+      this.state.getTags(ws)[0] !== 'reject' && (ws.readyState === undefined || ws.readyState === 1));
+  }
+
   pickUniqueColor() {
     const used = new Set();
-    for (const ws of this.state.getWebSockets()) {
+    for (const ws of this.members()) {
       const tags = this.state.getTags(ws);
       used.add(Number(tags[1]));
     }
@@ -60,7 +70,7 @@ export class Room {
   // it can spawn existing avatars immediately, and useful for host UIs.
   roster(exceptWs) {
     const out = [];
-    for (const ws of this.state.getWebSockets()) {
+    for (const ws of this.members()) {
       if (ws === exceptWs) continue;
       const [id, colorStr] = this.state.getTags(ws);
       out.push({ id, color: Number(colorStr) });
@@ -82,7 +92,21 @@ export class Room {
     // seat (2026-07-16 MP audit). Reject instead: the joiner gets a typed
     // 'full' message it can surface ("room full — try again later") and a
     // clean close.
-    if (this.state.getWebSockets().length >= 2) {
+    let members = this.members();
+    // Without its host a room is over: a guest still sitting in it (dead
+    // socket, or one that never hung up) must not turn the next arrival into a
+    // second guest with nobody simulating.
+    const hasHost = members.some(ws => this.state.getTags(ws)[2] === '1');
+    if (!hasHost) {
+      for (const ws of members) {
+        try {
+          ws.send(JSON.stringify({ type: 'host_left' }));
+          ws.close(CLOSE_HOST_GONE, 'host gone');
+        } catch { /* already gone */ }
+      }
+      members = [];
+    }
+    if (members.length >= 2) {
       this.state.acceptWebSocket(server, ['reject', '0', '0']);
       server.send(JSON.stringify({ type: 'full' }));
       server.close(4001, 'room full');
@@ -91,17 +115,16 @@ export class Room {
 
     const id = crypto.randomUUID();
     const color = this.pickUniqueColor();
-    // First socket to connect to a fresh room is flagged host=1 in a third
-    // tag, so the game can grant "host is god" powers to whoever opened the
-    // room. If the host leaves, remaining peers get a 'host_left' (see
+    // Whoever arrives in a room with no host is flagged host=1 in a third tag,
+    // so the game can grant "host is god" powers to whoever opened the room. If the host leaves, remaining peers get a 'host_left' (see
     // webSocketClose) — the game ends the session rather than promoting.
-    const isHost = this.state.getWebSockets().length === 0 ? '1' : '0';
+    const isHost = members.length === 0 ? '1' : '0';
     this.state.acceptWebSocket(server, [id, String(color), isHost]);
 
     server.send(JSON.stringify({ type: 'welcome', id, color, host: isHost === '1', roster: this.roster(server) }));
 
     // Announce the newcomer to everyone already here.
-    for (const ws of this.state.getWebSockets()) {
+    for (const ws of members) {
       if (ws === server) continue;
       ws.send(JSON.stringify({ type: 'join', id, color }));
     }
@@ -154,6 +177,8 @@ export class Room {
 
   async webSocketClose(ws) {
     this.announceLeave(ws);
+    // finish the close handshake, or the socket lingers in getWebSockets()
+    try { ws.close(1000, 'bye'); } catch { /* already closed */ }
   }
   async webSocketError(ws) {
     this.announceLeave(ws);

@@ -23,6 +23,7 @@ import sys
 import time
 import uuid
 
+from websockets.asyncio.client import connect
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
@@ -79,6 +80,12 @@ class Relay:
             ws.transport.abort()
             return
         room = self.rooms.setdefault(ws.request.path, {})
+        # a room without its host is over: clear out whoever is still in it
+        if not any(m["host"] for m in room.values()):
+            for old in list(room):
+                room.pop(old)
+                await self.send(old, {"type": "host_left"})
+                await old.close(4002, "host gone")
         if len(room) >= 2:
             await self.send(ws, {"type": "full"})
             await ws.close(4001, "room full")
@@ -799,6 +806,25 @@ async def relay_full(ctx):
     ctx.expect((await h.state())["has_player"] and (await g.state())["client"], "existing game disturbed")
 
 
+async def relay_hostless_room(ctx):
+    """The host has gone but a guest socket is still sitting in the room."""
+    old_host = await connect(ctx.relay_url + "/main")
+    lingering = await connect(ctx.relay_url + "/main")
+    await old_host.close()
+    for _ in range(50):
+        if not any(m["host"] for m in ctx.relay.members()):
+            break
+        await asyncio.sleep(0.1)
+    a = await ctx.game("first", lan=False)
+    await a.join()
+    await a.wait(lambda s: s["state"] == "playing" and s["hosting"], 20, "next arrival becomes the host")
+    b = await ctx.game("second")
+    await b.join()
+    await b.wait(joined(COOP), 25, "and the one after joins them")
+    await a.wait(lambda s: s["has_player"], 10, "host has the player")
+    await lingering.close()
+
+
 SCENARIOS = {
     "lan_coop": lan_coop, "relay_coop": relay_coop,
     "lan_versus": lan_versus, "relay_versus": relay_versus, "versus_plane": versus_plane,
@@ -812,6 +838,7 @@ SCENARIOS = {
     "versus_level_change": versus_level_change,
     "relay_socket_drop": relay_socket_drop, "relay_outage": relay_outage,
     "relay_occupied": relay_occupied, "relay_full": relay_full,
+    "relay_hostless_room": relay_hostless_room,
 }
 
 
