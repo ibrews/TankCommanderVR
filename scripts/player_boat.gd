@@ -193,6 +193,7 @@ func _physics_process(delta: float) -> void:
 			var mpos := gun_pivot.to_global(Vector3(0, 0.18, -1.6))
 			var dir := -gun_pivot.global_transform.basis.z
 			projectiles.fire(Projectiles.Kind.MG, mpos, dir * 210.0, [get_rid()], true)
+			NetManager.versus_shot(Projectiles.Kind.MG, mpos, dir * 210.0)
 			Sfx.play_at("mg", mpos, -8.0)
 			Game.make_noise()
 	rocket_cool = maxf(rocket_cool - delta, 0.0)
@@ -208,6 +209,7 @@ func fire_primary() -> void:
 	var mpos := gun_pivot.to_global(Vector3(0, 0.18, -2.0))
 	var dir := -gun_pivot.global_transform.basis.z
 	projectiles.fire(Projectiles.Kind.SHELL, mpos, dir * 85.0 + velocity, [get_rid()], true)
+	NetManager.versus_shot(Projectiles.Kind.SHELL, mpos, dir * 85.0 + velocity)
 	fx.muzzle_flash(mpos, 1.3)
 	Sfx.play_at("cannon", mpos, -2.0, 1.1)
 	Game.make_noise()
@@ -222,6 +224,7 @@ func fire_rockets() -> void:
 		var mpos := to_global(Vector3(-0.5 + i * 1.0, 1.3, 0.6))
 		var dir := -gun_pivot.global_transform.basis.z
 		projectiles.fire(Projectiles.Kind.ROCKET, mpos, dir * 55.0 + Vector3.UP * 8.0, [get_rid()], true)
+		NetManager.versus_shot(Projectiles.Kind.ROCKET, mpos, dir * 55.0 + Vector3.UP * 8.0)
 		Sfx.play_at("rocket", mpos, -2.0)
 	Game.make_noise()
 

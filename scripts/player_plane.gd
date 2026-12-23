@@ -334,6 +334,7 @@ func _fire_mg() -> void:
 	var dir := -global_transform.basis.z
 	dir = dir.rotated(global_transform.basis.y, Game.rng.randf_range(-0.01, 0.01))
 	projectiles.fire(Projectiles.Kind.MG, to_global(Vector3(0, -0.2, -4.6)), dir * 230.0 + velocity, [get_rid()], true)
+	NetManager.versus_shot(Projectiles.Kind.MG, to_global(Vector3(0, -0.2, -4.6)), dir * 230.0 + velocity)
 	Sfx.play_at("mg", global_position, -6.0)
 	_rumble(0.15, 0.03)
 
@@ -344,6 +345,7 @@ func drop_bomb() -> void:
 	bombs -= 1
 	bomb_cool = 0.8
 	projectiles.fire(Projectiles.Kind.BOMB, to_global(Vector3(0, -0.9, 0)), velocity * 0.95, [get_rid()], true)
+	NetManager.versus_shot(Projectiles.Kind.BOMB, to_global(Vector3(0, -0.9, 0)), velocity * 0.95)
 	_rumble(0.4, 0.08)
 
 func _crash() -> void:
