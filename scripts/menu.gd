@@ -18,6 +18,7 @@ const ACCENT := Color(1.0, 0.55, 0.15)
 const BTN_COL := Color(0.16, 0.19, 0.16)
 const BTN_HOVER := Color(0.28, 0.33, 0.28)
 const BTN_SEL := Color(0.45, 0.30, 0.10)
+const HEADING := Color(0.86, 0.90, 0.82)
 
 var sel_mode: int = Game.Mode.SOLO
 var sel_endless := false
@@ -115,8 +116,9 @@ func _build_board() -> void:
 	qm.size = Vector2(PANEL_W, PANEL_H)
 	back.mesh = qm
 	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.07, 0.09, 0.08, 0.94)
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	# Opaque on purpose: a translucent backing is depth-sorted against the
+	# labels and painted over the title and section headings.
+	m.albedo_color = Color(0.07, 0.09, 0.08)
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	back.material_override = m
 	add_child(back)
@@ -166,6 +168,11 @@ func _button(id: String, txt: String, pos: Vector2, size: Vector2, font := 20) -
 	l.text = txt
 	l.font_size = font * 4
 	l.pixel_size = 0.0004
+	l.outline_size = 0
+	# wrap long names onto a second line instead of shrinking every button
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.width = size.x / l.pixel_size * 0.96
+	l.line_spacing = -10.0
 	l.position = Vector3(pos.x, pos.y, 0.014)
 	add_child(l)
 	_buttons.append({"id": id, "pos": pos, "size": size, "mesh": mi, "mat": m, "label": l})
@@ -175,53 +182,53 @@ func _show_main() -> void:
 	page = 0
 	_text("TANK COMMANDER VR", Vector2(0, 0.74), 44, ACCENT)
 	_text("Made for Ani", Vector2(0, 0.63), 22, Color(1.0, 0.75, 0.75))
-	_text("MODE", Vector2(-1.0, 0.52), 15, Color(0.7, 0.75, 0.7))
+	_text("MODE", Vector2(-1.0, 0.54), 17, HEADING)
 	var modes := [["solo", "SOLO"], ["endless", "ENDLESS"], ["coop", "CO-OP HOST"], ["versus", "VERSUS HOST"], ["join", "JOIN GAME"]]
 	for i in modes.size():
-		_button("mode:" + modes[i][0], modes[i][1], Vector2(-0.84 + i * 0.435, 0.45), Vector2(0.41, 0.12), 12)
-	_text("BATTLEFIELD", Vector2(-0.93, 0.33), 15, Color(0.7, 0.75, 0.7))
+		_button("mode:" + modes[i][0], modes[i][1], Vector2(-0.84 + i * 0.435, 0.45), Vector2(0.41, 0.12), 17)
+	_text("BATTLEFIELD", Vector2(-0.93, 0.35), 17, HEADING)
 	for i in Levels.ORDER.size():
 		var id: String = Levels.ORDER[i]
 		var row := i / 7
 		var col := i % 7
 		_button("level:" + id, Levels.CONFIGS[id]["title"],
-			Vector2(-0.954 + col * 0.318, 0.26 - row * 0.135), Vector2(0.305, 0.12), 9)
-	_text("DIFFICULTY", Vector2(-0.94, 0.02), 15, Color(0.7, 0.75, 0.7))
+			Vector2(-0.954 + col * 0.318, 0.26 - row * 0.135), Vector2(0.305, 0.12), 14)
+	_text("DIFFICULTY", Vector2(-0.94, 0.035), 17, HEADING)
 	for i in 3:
-		_button("diff:%d" % i, ["EASY", "MEDIUM", "HARD"][i], Vector2(-0.80 + i * 0.42, -0.05), Vector2(0.38, 0.12), 14)
-	_button("timecycle", TIMES[sel_time], Vector2(0.72, -0.05), Vector2(0.62, 0.12), 12)
-	_text("SILLY MODE", Vector2(-0.94, -0.17), 15, Color(0.7, 0.75, 0.7))
+		_button("diff:%d" % i, ["EASY", "MEDIUM", "HARD"][i], Vector2(-0.80 + i * 0.42, -0.05), Vector2(0.38, 0.12), 19)
+	_button("timecycle", TIMES[sel_time], Vector2(0.72, -0.05), Vector2(0.62, 0.12), 16)
+	_text("SILLY MODE", Vector2(-0.94, -0.145), 17, HEADING)
 	for i in MUTATORS.size():
-		_button("mut:" + MUTATORS[i][0], MUTATORS[i][1], Vector2(-0.86 + i * 0.44, -0.24), Vector2(0.41, 0.12), 14)
-	_button("vehcycle", "VEHICLE: " + VEHICLES[sel_vehicle][1], Vector2(-0.70, -0.42), Vector2(0.80, 0.14), 15)
-	_button("howto", "HOW TO PLAY", Vector2(0.02, -0.42), Vector2(0.56, 0.14), 14)
+		_button("mut:" + MUTATORS[i][0], MUTATORS[i][1], Vector2(-0.86 + i * 0.44, -0.24), Vector2(0.41, 0.12), 18)
+	_button("vehcycle", "VEHICLE: " + VEHICLES[sel_vehicle][1], Vector2(-0.70, -0.42), Vector2(0.80, 0.14), 19)
+	_button("howto", "HOW TO PLAY", Vector2(0.02, -0.42), Vector2(0.56, 0.14), 17)
 	# self-reported display name (Meta username API needs a GDExtension that
 	# doesn't exist for Godot yet — auto-gen a fun default, click to re-roll)
 	if Game.display_name == "":
 		Game.display_name = Game.default_name()
-	_button("namereroll", Game.display_name, Vector2(0.88, 0.63), Vector2(0.5, 0.11), 11)
-	_button("helptoggle", "HELP: ON" if Game.help_on else "HELP: OFF", Vector2(0.53, -0.42), Vector2(0.40, 0.14), 12)
-	_button("viewtoggle", ["VIEW: 1ST", "VIEW: 3RD", "VIEW: FAR"][Game.cam_mode], Vector2(0.95, -0.42), Vector2(0.38, 0.14), 12)
+	_button("namereroll", Game.display_name, Vector2(0.88, 0.63), Vector2(0.5, 0.11), 15)
+	_button("helptoggle", "HELP: ON" if Game.help_on else "HELP: OFF", Vector2(0.53, -0.42), Vector2(0.40, 0.14), 16)
+	_button("viewtoggle", ["VIEW: 1ST", "VIEW: 3RD", "VIEW: FAR"][Game.cam_mode], Vector2(0.95, -0.42), Vector2(0.38, 0.14), 15)
 	# Runner (on-foot) locomotion prefs — only meaningful once you're walking,
 	# but kept on the main page (not buried in HOWTO, which is read-only text)
 	# same as help/view above so they're reachable without a dedicated menu.
-	_text("RUNNER", Vector2(-1.0, -0.545), 13, Color(0.7, 0.75, 0.7))
-	_button("turntoggle", "TURN: SMOOTH" if Game.smooth_turn else "TURN: SNAP", Vector2(-0.78, -0.58), Vector2(0.5, 0.13), 12)
-	_button("sprinttoggle", "STICK SPRINT: ON" if Game.sprint_stick else "STICK SPRINT: OFF", Vector2(-0.19, -0.58), Vector2(0.62, 0.13), 12)
+	_text("RUNNER", Vector2(-1.0, -0.58), 14, HEADING)
+	_button("turntoggle", "TURN: SMOOTH" if Game.smooth_turn else "TURN: SNAP", Vector2(-0.62, -0.58), Vector2(0.48, 0.13), 15)
+	_button("sprinttoggle", "STICK SPRINT: ON" if Game.sprint_stick else "STICK SPRINT: OFF", Vector2(-0.03, -0.58), Vector2(0.62, 0.13), 15)
 	_button("start", "START!", Vector2(0.62, -0.59), Vector2(0.58, 0.19), 26)
 	# help/support: ship this session's log to the relay for triage
-	_button("uploadlog", "UPLOAD LOG", Vector2(-0.85, -0.70), Vector2(0.42, 0.11), 11)
+	_button("uploadlog", "UPLOAD LOG", Vector2(-0.85, -0.70), Vector2(0.42, 0.11), 15)
 	_upload_btn = _buttons.back()
 	_text("point + trigger · hands work too: pinch = trigger, squeeze = grab", Vector2(-0.15, -0.70), 11, Color(0.55, 0.6, 0.55))
 	if is_pause_overlay:
-		_button("hangar", "QUIT TO HANGAR", Vector2(0.62, -0.75), Vector2(0.58, 0.11), 13)
+		_button("hangar", "QUIT TO HANGAR", Vector2(0.62, -0.75), Vector2(0.58, 0.11), 15)
 	else:
 		_text("secret: squeeze EVERYTHING + A...", Vector2(0.55, -0.80), 10, Color(0.45, 0.5, 0.45))
 	# Alex: "we need to list the build number and date on the lobby menu" --
 	# this line already existed but at font size 9 in near-invisible dim
 	# gray, easy to miss entirely. Made it actually readable.
 	_text("BUILD v%s (%d) · %s" % [BuildInfo.VERSION, BuildInfo.CODE, BuildInfo.BUILT],
-		Vector2(-1.02, -0.80), 13, Color(0.75, 0.78, 0.72), true)
+		Vector2(-1.02, -0.815), 15, Color(0.75, 0.78, 0.72), true)
 	_refresh_selection()
 	if is_pause_overlay:
 		_draw_on_top()
@@ -232,8 +239,8 @@ func _draw_on_top() -> void:
 	for child in get_children():
 		if child is Label3D:
 			child.no_depth_test = true
-			child.render_priority = 6
-			child.outline_render_priority = 5
+			child.render_priority = 22
+			child.outline_render_priority = 21
 		elif child is MeshInstance3D:
 			var mat: BaseMaterial3D = child.material_override
 			if mat == null and child.mesh and child.mesh.get_surface_count() > 0:
@@ -244,7 +251,7 @@ func _draw_on_top() -> void:
 			if mat:
 				mat.no_depth_test = true
 				mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-				mat.render_priority = 4 if child.position.z > 0.0 else 3
+				mat.render_priority = 20 if child.position.z > 0.0 else 19
 
 # START on the pause board either resumes, swaps vehicle or restarts.
 func _refresh_start_label() -> void:
