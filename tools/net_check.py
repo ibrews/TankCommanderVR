@@ -488,6 +488,18 @@ async def versus_plane(ctx):
     hs, gs = await h.state(), await g.state()
     ctx.expect(hs["alive"] and hs["pos"][1] > 30, "host plane was put on the ground at round start: y=%.1f" % hs["pos"][1])
     ctx.expect(dist(hs["pos"], gs["pos"]) > 5.0, "boat and plane overlap")
+    # one death each, counted once on both sides
+    await h.wait(lambda s: s["remote"] == REMOTE_TYPE["boat"], 8, "boat replica")
+    await g.wait(lambda s: s["remote"] == REMOTE_TYPE["plane"], 8, "plane replica")
+    await g.ev("NetManager.remote_vehicle.take_damage(500.0, Vector3(0, 0, 0))")
+    await g.wait(lambda s: s["my_kills"] == 1, 6, "boat credited with the plane")
+    await h.ev("NetManager.remote_vehicle.take_damage(500.0, Vector3(0, 0, 0))")
+    await h.wait(lambda s: s["my_kills"] == 1, 6, "plane credited with the boat")
+    await asyncio.sleep(5.0)          # past both respawns
+    hs, gs = await h.state(), await g.state()
+    counts = (hs["my_kills"], hs["their_kills"], gs["my_kills"], gs["their_kills"])
+    ctx.expect(counts == (1, 1, 1, 1), "plane/boat deaths miscounted: %s" % (counts,))
+    ctx.expect(hs["alive"] and gs["alive"], "plane or boat did not respawn")
     await g.quit_to_menu()
     await g.join(vehicle="plane")
     await g.wait(joined(VERSUS), 20, "plane guest joined")
