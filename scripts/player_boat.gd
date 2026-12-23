@@ -57,7 +57,7 @@ func _respawn() -> void:
 		for i in 16:
 			var a := TAU * i / 16.0
 			var c: Vector2 = sp + Vector2(cos(a), sin(a)) * float(r)
-			if terrain.height(c.x, c.y) < -1.6:
+			if c.length() < terrain.boundary(true) and terrain.height(c.x, c.y) < -1.6:
 				best = c
 				found = true
 				break
@@ -166,7 +166,7 @@ func _physics_process(delta: float) -> void:
 	yaw -= rud_in * clampf(spd / 6.0, 0.15, 1.0) * 0.9 * delta
 	var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
 	# tanks refuse deep water; boats refuse... nothing. Beaching just slows.
-	global_position += fwd * spd * delta
+	global_position = terrain.clamp_to_arena(global_position + fwd * spd * delta, true)
 	if afloat:
 		global_position.y = WATERLINE - 0.05 + sin(_bob_t * 1.5) * 0.06
 		rotation.z = sin(_bob_t * 1.1) * 0.02 - rud_in * clampf(spd / 12.0, 0.0, 1.0) * 0.06

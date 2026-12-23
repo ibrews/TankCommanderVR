@@ -160,7 +160,7 @@ func _physics_process(delta: float) -> void:
 	# steering authority scales with speed; flips in reverse like a real car
 	yaw -= steer_in * clampf(absf(spd) / 5.0, 0.1, 1.0) * 1.1 * signf(spd if absf(spd) > 0.3 else 1.0) * delta
 	var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
-	global_position += fwd * spd * delta
+	global_position = terrain.clamp_to_arena(global_position + fwd * spd * delta)
 	var target_y := terrain.height(global_position.x, global_position.z) + 0.05
 	global_position.y = move_toward(gp.y, target_y, 24.0 * delta)
 	# hug the slope, like the enemy jeep

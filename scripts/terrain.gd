@@ -44,6 +44,17 @@ func _ready() -> void:
 	if cfg.get("pond", false):
 		_build_water()
 
+# How far from the centre a vehicle may go. Boats and helicopters (`roaming`) may
+# leave a small arena to reach ships offshore, but never a walled room or the mesh.
+func boundary(roaming := false) -> float:
+	if roaming and cfg.get("rim", true):
+		return maxf(arena_radius, HALF - 20.0)
+	return arena_radius
+
+func clamp_to_arena(pos: Vector3, roaming := false) -> Vector3:
+	var flat := Vector2(pos.x, pos.z).limit_length(boundary(roaming))
+	return Vector3(flat.x, pos.y, flat.y)
+
 func height(x: float, z: float) -> float:
 	var h := _noise.get_noise_2d(x, z) * float(cfg.get("rolling", 9.0))
 	# detail bumps scale per level: indoor floors (gym court, carpet) must be

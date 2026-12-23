@@ -136,6 +136,8 @@ func _physics_process(delta: float) -> void:
 		_canopy_scale = move_toward(_canopy_scale, 1.0, delta * 2.5)
 		canopy.scale = Vector3.ONE * lerpf(0.05, 1.0, _canopy_scale)
 	global_position += velocity * delta
+	# a bail-out beyond the arena drifts back over it instead of landing outside
+	global_position = global_position.move_toward(terrain.clamp_to_arena(global_position), 40.0 * delta)
 	_ground_check()
 
 func _check_chest_pull() -> void:

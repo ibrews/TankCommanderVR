@@ -350,7 +350,7 @@ class Heli:
 			rotation.y -= yaw_in * 1.1 * delta
 		rotation.x = lerpf(rotation.x, -cyc.y * 0.22, 3.0 * delta)
 		rotation.z = lerpf(rotation.z, -cyc.x * 0.22 - yaw_in * 0.05, 3.0 * delta)
-		global_position += velocity * delta
+		global_position = terrain.clamp_to_arena(global_position + velocity * delta, true)
 		global_position.y = minf(global_position.y, 130.0)
 		var gh := terrain.height(global_position.x, global_position.z)
 		if global_position.y < gh + 1.6:
