@@ -229,9 +229,10 @@ func _build() -> void:
 	alt_label = _mk_label(root, Vector3(0.05, 0.26, -0.415))
 	bomb_label = _mk_label(root, Vector3(0.25, 0.26, -0.415))
 	var hint := Label3D.new()
-	hint.text = "THROTTLE LEFT OR RIGHT TRIGGER · STICK CENTER · GRIP STICK+TRIGGER = MG · GRIP BTN OR RED = BOMB"
-	hint.font_size = 52
-	hint.pixel_size = 0.0003
+	hint.text = "THROTTLE LEFT OR RIGHT TRIGGER · STICK CENTER\nGRIP STICK+TRIGGER = MG · GRIP BTN OR RED = BOMB"
+	hint.font_size = 60
+	hint.pixel_size = 0.0005
+	hint.outline_size = 14
 	hint.modulate = Color(1.0, 0.8, 0.35)
 	hint.position = Vector3(0, 0.55, -0.7)
 	hint.visible = Game.help_on

@@ -135,9 +135,10 @@ func _build() -> void:
 		# "GRIP GUN" dropped from the old text -- there is no grabbable gun
 		# control on the jeep (the rear gun is stick-aimed only); the cannon
 		# fires from the red button or an empty-hand grip squeeze.
-		hint.text = "GRAB WHEEL TO STEER · THROTTLE OR RIGHT TRIGGER · RIGHT STICK AIMS REAR GUN · RED BTN OR GRIP = CANNON"
-		hint.font_size = 44
-		hint.pixel_size = 0.0003
+		hint.text = "GRAB WHEEL TO STEER · THROTTLE OR RIGHT TRIGGER\nRIGHT STICK AIMS REAR GUN · RED BTN OR GRIP = CANNON"
+		hint.font_size = 52
+		hint.pixel_size = 0.0004
+		hint.outline_size = 12
 		hint.modulate = Color(1.0, 0.8, 0.35)
 		hint.position = Vector3(0, 0.55, -0.4)
 		root.add_child(hint)

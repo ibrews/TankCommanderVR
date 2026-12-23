@@ -254,6 +254,8 @@ func _splat(x: float, z: float, h: float) -> Color:
 	var slope := 1.0 - normal(x, z).y
 	var rock: float = clampf((slope - 0.18) * 5.0, 0.0, 1.0) + clampf((h - 14.0) / 20.0, 0.0, 1.0)
 	rock = clampf(rock, 0.0, 1.0)
+	if cfg.get("barren", false):
+		return Color(0.0, 0.0, 1.0)    # grey rock everywhere: nothing grows on the moon
 	if cfg.get("volcano", false):
 		# black/grey/brown/ash only — no grass weight at any height or slope
 		# (flat caldera floor + spoke bridges would otherwise splat green

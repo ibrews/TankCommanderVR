@@ -207,6 +207,7 @@ const CONFIGS := {
 		# native gravity-up handling — see main._build_sphere_world()).
 		# No enemy waves: a playground, like the demo it came from.
 		"title": "THE MOON (BONUS)",
+		"barren": true,
 		"rolling": 2.0, "dunes": false, "pond": false,
 		"flatten": [[Vector2(0, 0), 70.0, 0.0]],
 		"trees": 0, "rocks": 30,

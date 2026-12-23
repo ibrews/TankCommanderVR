@@ -135,7 +135,9 @@ class Heli:
 		# with a light frame, not a boxed-in room). A-pillars only; no
 		# horizontal cross-brace at eye height.
 		for sx in [-0.52, 0.52]:
-			MeshKit.box(cst, Transform3D(Basis(), Vector3(sx, 0.55, 0.05)), Vector3(0.05, 0.85, 0.05), Color(0.16, 0.17, 0.16))
+			MeshKit.box(cst, Transform3D(Basis(), Vector3(sx, 0.49, 0.05)), Vector3(0.05, 0.98, 0.05), Color(0.16, 0.17, 0.16))
+		# a roof bar joins them, or each one reads as a post floating in mid-air
+		MeshKit.box(cst, Transform3D(Basis(), Vector3(0, 0.99, 0.05)), Vector3(1.09, 0.05, 0.05), Color(0.16, 0.17, 0.16))
 		var cmesh := MeshInstance3D.new()
 		var cmat := MeshKit.mat_tex("res://assets/tex/metal.png", true, 0.85)
 		cmat = cmat.duplicate()
