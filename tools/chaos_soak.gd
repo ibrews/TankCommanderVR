@@ -478,6 +478,8 @@ func _start(veh: String, level: String, diff := 1, mut := "", time_ := 0, endles
 	await _secs(0.3)
 	if not _playing():
 		_violate("state", "start button did not start the level")
+	if Game.player_lights:
+		_violate("state", "a fresh mission starts with the headlights counted as on")
 
 # Pause, pick on the real pause board, press START.
 func _pause_and_start(veh: String, level: String, diff: int, mut: String, time_: int, endless: bool) -> void:
@@ -859,6 +861,7 @@ func _scripted() -> void:
 	await _s_ambience()
 	await _s_boss()
 	await _s_foot_hazards()
+	await _s_lights()
 
 # Standing still right after spawn must not hurt, on any level, in any vehicle.
 func _s_spawns() -> void:
@@ -1122,6 +1125,16 @@ func _s_foot_hazards() -> void:
 	var body: OnFootBody = rig.on_foot_body
 	if body and body.global_position.y < -20.0:
 		_violate("foot", "fell out of the world on foot and was not recovered")
+	await _to_menu()
+
+# headlights on in one mission must not leave the next one "lit"
+func _s_lights() -> void:
+	_ctx = "scripted headlights"
+	await _start("tank", "outdoor", 1, "", 2)
+	main_inst.current_vehicle.cockpit["controls"]["battery"].flip()
+	main_inst.current_vehicle.cockpit["controls"]["lights"].flip()
+	await _secs(0.3)
+	await _start("tank", "outdoor", 1, "", 2)
 	await _to_menu()
 
 # reset must not delete the Baby Room boss, dead or alive
