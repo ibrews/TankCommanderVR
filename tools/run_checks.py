@@ -39,7 +39,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--godot", default=os.environ.get("GODOT", "godot"))
     ap.add_argument("--out", required=True, help="Directory for logs and isolated user data")
-    ap.add_argument("--only", help="Comma-separated check names: " + ",".join(CHECKS))
+    ap.add_argument("--only", help="Comma-separated check names: " + ",".join([*CHECKS, "net"]))
     args = ap.parse_args()
 
     project = Path(__file__).resolve().parent.parent
@@ -47,13 +47,25 @@ def main():
     if os.name == "nt" and out.drive.lower() == "c:":
         ap.error("--out must be on a data volume, not C:")
     out.mkdir(parents=True, exist_ok=True)
-    names = args.only.split(",") if args.only else list(CHECKS)
-    unknown = [n for n in names if n not in CHECKS]
+    every = list(CHECKS) + ["net"]
+    names = args.only.split(",") if args.only else every
+    unknown = [n for n in names if n not in every]
     if unknown:
         ap.error("unknown check(s): " + ",".join(unknown))
 
     failed = []
     for name in names:
+        if name == "net":
+            # two real processes per scenario; it has its own orchestrator
+            start = time.time()
+            code = subprocess.run([sys.executable, str(project / "tools/net_check.py"), "--godot", args.godot,
+                                   "--out", str(out / "net"), "--jobs", "3"],
+                                  stdout=(out / "net.log").open("w", encoding="utf-8"),
+                                  stderr=subprocess.STDOUT).returncode
+            print(f"{'PASS' if code == 0 else 'FAIL'}  net: exit={code} ({time.time() - start:.0f}s)  {out / 'net.log'}")
+            if code:
+                failed.append(name)
+            continue
         script, scene, user_args, timeout = CHECKS[name]
         if not (project / scene).exists():
             print(f"SKIP  {name}: {scene} not present")
