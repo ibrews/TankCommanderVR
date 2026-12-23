@@ -1,12 +1,17 @@
 # In-headset overlays for multiplayer, owned by main.gd:
+#   notice      - a short line low in the view (connection news), then gone
 #   match board - versus result and countdown, placed in the world ahead of the
 #                 seat and carried with the vehicle (not locked to the head)
 extends Node
 
+const NOTICE_TIME := 4.0
+const FADE := 0.6
 const BOARD_DIST := 1.1
 const BOARD_SIZE := Vector2(0.9, 0.5)
 
 var _main: Node3D
+var _notice: Label3D
+var _notice_t := 0.0
 var _board: Node3D
 var _board_offset := Transform3D()     # board relative to the vehicle carrying it
 var _board_vehicle: Node3D
@@ -20,17 +25,47 @@ func _init(main: Node3D) -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	process_priority = 100     # after the vehicle and rig have moved
 
+func _ready() -> void:
+	NetManager.notice.connect(notify)
+
+func notify(text: String, seconds := NOTICE_TIME) -> void:
+	var cam := _camera()
+	if cam == null:
+		return
+	if not is_instance_valid(_notice):
+		_notice = _head_label(cam, Vector3(0, -0.2, -0.75), Color(1.0, 0.9, 0.65))
+	_notice.text = text
+	_notice.visible = true
+	_notice_t = seconds
+
+func notice_text() -> String:
+	return _notice.text if is_instance_valid(_notice) and _notice.visible else ""
+
 func board_text() -> String:
 	if not is_instance_valid(_board) or not _board.visible:
 		return ""
 	return "%s\n%s\n%s" % [_title.text, _lines.text, _count.text]
 
 func _process(delta: float) -> void:
+	if _notice_t > 0.0 and is_instance_valid(_notice):
+		_notice_t -= delta
+		var a := clampf(_notice_t / FADE, 0.0, 1.0)
+		_notice.modulate.a = a
+		_notice.outline_modulate.a = a
+		_notice.visible = _notice_t > 0.0
 	_update_board()
 
 func _camera() -> Node3D:
 	var rig: Node3D = _main.rig
 	return rig.get("camera") if is_instance_valid(rig) else null
+
+func _head_label(cam: Node3D, pos: Vector3, col: Color) -> Label3D:
+	var l := _label(40, 0.0007, col, 30)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.width = 0.62 / l.pixel_size
+	l.position = pos
+	cam.add_child(l)
+	return l
 
 func _label(font: int, pixel: float, col: Color, priority: int) -> Label3D:
 	var l := Label3D.new()

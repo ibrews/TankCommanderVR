@@ -65,7 +65,8 @@ tank, jeep, boat, or plane duel, first to five (or most kills when the
 five-minute clock ends), then a result board in the cockpit and a new match
 after a short countdown, with a live round timer/scoreboard and host god-mode (change map/mode/difficulty, spawn bots on the
 fly). No LAN host nearby? The game falls back to an online relay room
-automatically. New players get voice coaching and cockpit hints — veterans
+automatically, and connection news (room taken, reconnecting, host left) shows
+briefly in the headset. New players get voice coaching and cockpit hints — veterans
 can switch **HELP: OFF** in the menu and the tank computer stops repeating
 itself.
 

@@ -124,7 +124,7 @@ func _state() -> Dictionary:
 		"match_over": Game.match_over, "break_left": Game.match_break_left,
 		"winner": Game.match_summary.get("winner", ""),
 		"red": Game.team_score[Game.Team.RED], "blue": Game.team_score[Game.Team.BLUE],
-		"board": _main.hud.board_text(),
+		"notice": _main.hud.notice_text(), "board": _main.hud.board_text(),
 		"vehicle": "",
 	}
 	if board and board.get("_status") != null and is_instance_valid(board._status):

@@ -23,6 +23,8 @@ extends Node
 signal join_found(cfg: Dictionary)
 # Relay-only lifecycle for the menu to surface ("reconnecting...", "lost").
 signal relay_status(text: String)
+# Session news a player should see even mid-mission (hud.gd).
+signal notice(text: String)
 
 const PORT := 40123
 const BCAST := 40124
@@ -72,6 +74,7 @@ var _claimed := false                      # already asked a lone room occupant 
 var _reconnect_at := 0.0                   # seconds until next reconnect try
 var _reconnect_left := 0                   # attempts remaining
 var _attempt := 0                          # failures so far, for the backoff
+var _room_taken_told := false              # say it once, not on every retry
 var _relay_want_open := false              # true while we intend to stay connected
 var _join_cfg := {}                        # the LAN host's level, from its beacon
 var _connect_t := 0.0                      # LAN guest: countdown for the ENet connect
@@ -155,6 +158,7 @@ func _end_session(reason: String) -> void:
 		m.to_menu()
 	if is_instance_valid(m.menu):
 		m.menu.set_status(reason)
+	notice.emit(reason)
 
 func _send_hello() -> void:
 	if Game.display_name == "":
@@ -231,6 +235,7 @@ func leave() -> void:
 	_peer_kind = ""
 	_host_for_join = false
 	_claimed = false
+	_room_taken_told = false
 	_join_cfg = {}
 	_connect_t = 0.0
 	_transport = Transport.NONE
@@ -366,6 +371,8 @@ func _on_guest_joined() -> void:
 # stick, a crew body or a target standing in the arena.
 func _drop_guest() -> void:
 	_reset_crew()
+	if Game.peer_name != "":
+		notice.emit("%s left" % Game.peer_name)
 	if is_instance_valid(_crew_avatar):
 		_crew_avatar.queue_free()
 	_crew_avatar = null
@@ -398,6 +405,7 @@ func _standby_recv(env: Dictionary) -> void:
 	match env.get("type", ""):
 		"welcome":
 			if bool(env.get("host", false)):
+				_room_taken_told = false
 				_relay_id = str(env.get("id", ""))
 				_relay_host = true
 				print("[net] also waiting in the online room")
@@ -405,7 +413,9 @@ func _standby_recv(env: Dictionary) -> void:
 				# Somebody else's game is in there. Never turn a running host
 				# into their guest (that threw the player out of their level).
 				print("[net] online room already hosted; staying on Wi-Fi")
-				relay_status.emit("online room is taken — same-Wi-Fi friends can still join")
+				if not _room_taken_told:
+					_room_taken_told = true
+					relay_status.emit("online room is taken — same-Wi-Fi friends can still join")
 				# Someone alone in there may only have pressed JOIN and be
 				# waiting for us: ask once, and look again shortly if they move.
 				if not _claimed and env.get("roster", []).size() == 1:
@@ -603,6 +613,7 @@ func _relay_process(delta: float) -> void:
 			print("[net] relay link lost; still hosting")
 			_close_relay()
 			_drop_guest()
+			notice.emit("online link lost — reconnecting")   # outranks "left"
 			_standby_t = 1.0
 			_open_lan_host()
 			return
@@ -654,6 +665,8 @@ func _relay_recv(bytes: PackedByteArray) -> void:
 				if rid != _relay_id:
 					_relay_roster[rid] = r.get("color", "")
 			# reconnect succeeded: refresh the budget for next time
+			if _attempt > 0 and Game.state == Game.GState.PLAYING:
+				notice.emit("reconnected")
 			_reconnect_left = RECONNECT_MAX
 			_attempt = 0
 			print("[net] relay welcome id=%s host=%s roster=%d" % [_relay_id, _relay_host, _relay_roster.size()])
@@ -1542,6 +1555,8 @@ func s_seats(host_drives: bool) -> void:
 # ================================================================ names + teams
 @rpc("any_peer", "reliable")
 func v_hello(pname: String, _team: int, tmode: bool, p_vehicle := "tank") -> void:
+	if Game.peer_name == "" and pname != "":
+		notice.emit(("%s joined" if hosting else "playing with %s") % pname)
 	Game.peer_name = pname
 	Game.peer_vehicle = p_vehicle
 	# team mode is the host's setting: a joining guest (tmode=false) used to

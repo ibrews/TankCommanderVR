@@ -541,6 +541,7 @@ async def host_quits(ctx, guest_lan):
     h, g = await pair(ctx, "coop", guest_lan=guest_lan)
     await h.quit_to_menu()
     s = await g.wait(lambda s: s["state"] == "menu" and s["has_menu"], 10, "guest returns to the hangar")
+    ctx.expect("host left" in s["notice"], "no in-headset notice that the host left: %r" % s["notice"])
     ctx.expect(not s["client"] and not s["hosting"], "guest still thinks it is in a session")
     ctx.expect("host" in s["status"].lower(), "hangar does not say why the session ended: %r" % s["status"])
     # and the roles can reverse: the old guest hosts, the old host joins
@@ -750,7 +751,9 @@ async def relay_socket_drop(ctx):
     await g.ev("NetManager.request_seat_swap()")
     await g.wait(lambda s: s["i_drive"], 5, "guest drives")
     ctx.relay.drop(host=False)
+    await g.wait(lambda s: "reconnect" in s["notice"], 8, "guest told it is reconnecting")
     await h.wait(lambda s: s["driver_is_host"] and s["driver_input"] == [0, 0], 8, "host takes the tank back when the guest drops")
+    await h.wait(lambda s: "left" in s["notice"] or "joined" in s["notice"], 8, "host told about the drop")
     await h.wait(lambda s: s["has_player"], 20, "guest reconnects")
     await g.wait(lambda s: s["has_player"] and s["driver_is_host"] and s["puppet"], 10, "seats agree after reconnect")
     ctx.expect((await g.state())["world_builds"] == builds, "reconnect rebuilt the guest's level")
@@ -764,6 +767,8 @@ async def relay_socket_drop(ctx):
     ctx.relay.drop(host=True)
     s = await g.wait(lambda s: s["state"] == "menu" and not s["client"], 15, "guest released when the host drops")
     ctx.expect("host" in s["status"].lower(), "no reason shown: %r" % s["status"])
+    ctx.expect("host left" in s["notice"], "no in-headset notice: %r" % s["notice"])
+    await h.wait(lambda s: "link lost" in s["notice"], 8, "host told its online link dropped")
     s = await h.state()
     ctx.expect(s["state"] == "playing" and s["hosting"] and s["world_builds"] == builds, "host did not keep playing: %s" % s)
     await h.wait(lambda s: any(m["host"] for m in ctx.relay.members()), 20, "host is back on the relay")
@@ -792,6 +797,7 @@ async def relay_occupied(ctx):
     await b.host("versus", level="town")
     await b.calm()
     builds = (await b.state())["world_builds"]
+    await b.wait(lambda s: "taken" in s["notice"], 12, "in-headset notice that the online room is taken")
     await asyncio.sleep(9)
     s = await b.state()
     ctx.expect(s["state"] == "playing" and s["hosting"] and s["mode"] == VERSUS and s["world_builds"] == builds,
@@ -871,6 +877,7 @@ async def match_flow(ctx, guest_lan):
     await g.quit_to_menu()
     ctx.expect((await g.state())["board"] == "", "result board followed the guest to the hangar")
     await h.wait(lambda s: not s["has_player"] and not s["match_over"] and s["board"] == "", 8, "host drops the board")
+    await h.wait(lambda s: "left" in s["notice"], 5, "host told the opponent left")
     await g.join()
     await g.wait(joined(VERSUS), 20, "rejoined")
     await g.wait(fresh, 10, "a fresh match for the rejoiner")
