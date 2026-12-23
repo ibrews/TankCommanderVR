@@ -550,8 +550,18 @@ func _on_paused_start_requested(mode: int, level_id: String, diff: int, mutator 
 		and diff == Game.difficulty and mutator == Game.mutator \
 		and Game.time_of_day == _mission_time
 	Game.set_paused(false)
-	if same_mission:
-		_swap_vehicle(Game.vehicle)
+	if NetManager.client and mode == Game.mode and same_level \
+			and diff == Game.difficulty and mutator == Game.mutator:
+		# guest: the battlefield is the host's; vehicle (versus) and time of
+		# day are ours, and rebuilding our copy keeps the connection
+		if (mode == Game.Mode.VERSUS and Game.vehicle != _current_vehicle_type()) \
+				or Game.time_of_day != _mission_time:
+			start_game()
+	elif same_mission:
+		# co-op is one shared tank: nothing to swap, and the swap path would
+		# restart the host's run
+		if mode != Game.Mode.COOP:
+			_swap_vehicle(Game.vehicle)
 	else:
 		_on_start_requested(mode, level_id, diff, mutator)
 
@@ -880,41 +890,58 @@ func _on_start_requested(mode: int, level_id: String, diff: int, mutator := "") 
 	Game.mutator = mutator
 	match mode:
 		Game.Mode.COOP, Game.Mode.VERSUS:
+			if NetManager.hosting:
+				# already hosting: change the mission under the guest instead of
+				# hosting afresh, which disconnected them
+				NetManager.host_change_session(mode, level_id, diff, mutator)
+				return
 			NetManager.host()
 		_:
-			pass
+			# going solo ends the session (and cancels a JOIN still searching)
+			NetManager.leave()
 	start_game()
 
 func _on_join_requested() -> void:
-	_join_on(menu)
+	_adopt_join_choices(menu)
+	_join()
 
 func _on_paused_join_requested() -> void:
-	# Capture BEFORE unpausing -- Game.set_paused(false) synchronously fires
-	# _on_pause_changed(false), which frees _pause_lobby, so the reference
-	# would already be gone if read after the call below.
-	var m := _pause_lobby
-	Game.set_paused(false)
-	_join_on(m)
+	# Joining replaces this mission, so go to the hangar and show the search
+	# there (the pause board disappears as soon as the game unpauses).
+	_adopt_join_choices(_pause_lobby)
+	to_menu()
+	_join()
 
-# join() needs to write its "searching" status text onto WHICHEVER menu
-# board is actually on screen — the hangar's `menu` normally, but a
-# paused-mid-mission join happens on `_pause_lobby` instead. set_status()
-# (not _text()) since the relay fallback keeps updating this same line
-# ("connecting...", "reconnecting...") and needs one reusable label, not a
-# fresh one per call.
-func _join_on(target_menu: MainMenu) -> void:
-	if target_menu == null or not is_instance_valid(target_menu):
-		return
-	target_menu.call("set_status", "Searching for a host on this Wi-Fi...")
-	NetManager.relay_status.connect(func(txt):
-		if target_menu and is_instance_valid(target_menu):
-			target_menu.call("set_status", txt))
-	NetManager.join_found.connect(func(cfg):
-		Game.mode = cfg.mode
-		Game.level_id = cfg.level
-		Game.difficulty = cfg.diff
-		start_game(), CONNECT_ONE_SHOT)
+# What the player picked on the board when pressing JOIN: their own vehicle
+# and time of day, plus the mission to host if it turns out nobody else is.
+func _adopt_join_choices(board: MainMenu) -> void:
+	Game.vehicle = MainMenu.VEHICLES[board.sel_vehicle][0]
+	Game.time_of_day = board.sel_time
+	Game.mode = Game.Mode.VERSUS if board.sel_mode == Game.Mode.VERSUS else Game.Mode.COOP
+	Game.level_id = board.sel_level
+	Game.difficulty = board.sel_diff
+	Game.mutator = board.sel_mut
+
+func _join() -> void:
+	# Connected once for the app's life: a lambda per press stacked up, so the
+	# Nth JOIN built the level N times and wrote to boards already freed.
+	if not NetManager.join_found.is_connected(_on_join_found):
+		NetManager.join_found.connect(_on_join_found)
+		NetManager.relay_status.connect(_on_net_status)
 	NetManager.search()
+	_on_net_status("Searching for a host on this Wi-Fi...")
+
+func _on_join_found(cfg: Dictionary) -> void:
+	Game.endless = false
+	Game.mode = cfg.mode
+	Game.level_id = cfg.level
+	Game.difficulty = cfg.diff
+	Game.mutator = cfg.get("mutator", "")
+	start_game()
+
+func _on_net_status(txt: String) -> void:
+	if menu and is_instance_valid(menu):
+		menu.set_status(txt)
 
 # endless mode: after a few cleared waves, pack up and fight somewhere new.
 # Score/hp/wave ride along via Game.travel_carry (consumed in Game.restart).
