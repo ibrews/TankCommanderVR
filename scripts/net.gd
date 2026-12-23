@@ -162,7 +162,7 @@ func _send_hello() -> void:
 	# case unpacks back into a direct v_hello(...) call.
 	if _transport == Transport.RELAY:
 		_relay_send({"type": "hello", "name": Game.display_name, "team": Game.my_team,
-			"tmode": Game.team_mode, "vehicle": ride})
+			"tmode": Game.team_mode, "vehicle": ride, "echo": false})
 	elif _peer_up:
 		v_hello.rpc(Game.display_name, Game.my_team, Game.team_mode, ride)
 
@@ -411,6 +411,8 @@ func _standby_recv(env: Dictionary) -> void:
 			_relay_hello(env)
 
 func _relay_hello(env: Dictionary) -> void:
+	if str(env.get("byId", "")) == _relay_id:
+		return     # the worker echoes to the sender by default
 	v_hello(str(env.get("name", "")), int(env.get("team", 0)),
 		bool(env.get("tmode", false)), str(env.get("vehicle", "tank")))
 
