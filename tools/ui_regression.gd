@@ -167,3 +167,12 @@ func _check_spawns() -> void:
 		_check("spawning on %s is survivable" % level,
 			Game.alive and Game.hp >= 100.0 and p.global_position.y > floor_y,
 			"y=%.1f hp=%.0f" % [p.global_position.y, Game.hp])
+		p.quick_start()
+		await _wait(0.5)
+		var from: Vector3 = p.global_position
+		p.set_stick_drive(Vector2(0.0, 1.0))
+		await _wait(2.5)
+		var moved: float = Vector2(p.global_position.x - from.x, p.global_position.z - from.z).length()
+		p.set_stick_drive(Vector2.ZERO)
+		# the engine is still cranking for part of this; a wedged tank barely moves
+		_check("can drive away from the %s spawn" % level, moved > 2.0, "%.1f m" % moved)

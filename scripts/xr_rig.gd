@@ -119,11 +119,11 @@ class XRHand:
 		_interact_mat = StandardMaterial3D.new()
 		_interact_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		_interact_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_interact_mat.albedo_color = Color(1, 1, 1, 0.25)
+		_interact_mat.albedo_color = Color(1, 1, 1, 0.10)
 		_indicator = MeshInstance3D.new()
 		var ism := SphereMesh.new()
-		ism.radius = 0.018
-		ism.height = 0.036
+		ism.radius = 0.008
+		ism.height = 0.016
 		_indicator.mesh = ism
 		_indicator.material_override = _interact_mat
 		# top_level: this ball is the ACTUAL hitbox used for grab/poke, not a
@@ -271,7 +271,7 @@ class XRHand:
 		if Game.state == Game.GState.MENU or Game.paused:
 			clear_interaction()
 			_menu_pointer()
-			_interact_mat.albedo_color = Color(1, 1, 1, 0.25)
+			_interact_mat.albedo_color = Color(1, 1, 1, 0.10)
 			return
 		laser.visible = false
 		if not is_instance_valid(rig.tank) or not interaction_tracked() or Game.player_mode == Game.PlayerMode.ON_FOOT:
@@ -316,7 +316,7 @@ class XRHand:
 		elif _last_near != null or poke_near:
 			_interact_mat.albedo_color = Color(1.0, 0.85, 0.15, 0.75)
 		else:
-			_interact_mat.albedo_color = Color(1, 1, 1, 0.25)
+			_interact_mat.albedo_color = Color(1, 1, 1, 0.10)
 		if holding is VRControl.TwoAxisGrip:
 			if effective_trigger() > 0.6 and not get_meta("trig_was", false):
 				rig.tank.call("fire_primary")

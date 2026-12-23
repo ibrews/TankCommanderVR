@@ -240,10 +240,11 @@ func _setup_environment() -> void:
 	env.fog_sky_affect = 0.15
 	env.fog_sun_scatter = 0.25
 	env.fog_height = 14.0
-	# Keep this LOW: the camera lives inside the height-fog layer, so density
-	# compounds over every meter of view distance — 0.06 washed out a tank at
-	# 15m (transmittance e^(-0.06*15) ≈ 0.41). 0.01 reads as ground haze.
-	env.fog_height_density = 0.01
+	# Leave this at zero. Godot 4's height fog does NOT depend on distance: every
+	# surface below fog_height gets the same fog fraction, cockpit walls and the
+	# controllers in your hands included (13% outdoors, over 30% in the Baby
+	# Room). Distance haze comes from the depth fog above.
+	env.fog_height_density = 0.0
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -358,7 +359,7 @@ func _apply_ambience(menu_mode: bool) -> void:
 		env.fog_depth_begin = fog_begin
 		env.fog_depth_end = fog_end
 		env.fog_height = fog_height
-		env.fog_height_density = look.get("fog_height_density", 0.01)
+		env.fog_height_density = look.get("fog_height_density", 0.0)
 		sun.rotation = Vector3(deg_to_rad(-sun_elev), deg_to_rad(sun_azim), 0)
 		sun.light_color = sun_col
 		sun.light_energy = sun_e

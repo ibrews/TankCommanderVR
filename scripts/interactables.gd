@@ -279,13 +279,14 @@ class SteeringWheel:
 			var p1 := Vector3(cos(a1), sin(a1), 0) * RIM_RADIUS
 			var mid := (p0 + p1) * 0.5
 			var seg_len: float = p0.distance_to(p1)
-			var tf := Transform3D(Basis(Vector3.FORWARD, (a0 + a1) * 0.5 + PI / 2.0), mid)
+			# a cylinder runs along Y: turn Y onto the circle's tangent
+			var tf := Transform3D(Basis(Vector3.FORWARD, -(a0 + a1) * 0.5), mid)
 			MeshKit.cyl(st, tf, tube_r, tube_r, seg_len * 1.05, 6, rim_col)
 		# 3 spokes, hub
 		for i in 3:
 			var a := TAU * i / 3.0 + PI / 2.0
 			var mid_s := Vector3(cos(a), sin(a), 0) * RIM_RADIUS * 0.52
-			var tf_s := Transform3D(Basis(Vector3.FORWARD, a + PI / 2.0), mid_s)
+			var tf_s := Transform3D(Basis(Vector3.FORWARD, PI / 2.0 - a), mid_s)
 			MeshKit.cyl(st, tf_s, 0.012, 0.012, RIM_RADIUS * 0.9, 6, rim_col * 0.9)
 		MeshKit.cyl(st, Transform3D(Basis(Vector3.RIGHT, PI / 2.0)), 0.05, 0.045, 0.05, 10, rim_col * 0.85)
 		var mesh := MeshInstance3D.new()

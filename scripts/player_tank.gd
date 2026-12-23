@@ -463,7 +463,7 @@ func _on_gear(v: float) -> void:
 
 func _on_battery(on: bool) -> void:
 	battery_on = on
-	cockpit["dome_light"].light_energy = 0.6 if on else 0.0
+	cockpit["dome_light"].light_energy = 0.6 if on else CockpitBuilder.DOME_STANDBY
 	cockpit["dome_bulb"].emission_energy_multiplier = 1.2 if on else 0.0
 
 func _on_lights(on: bool) -> void:

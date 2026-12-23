@@ -68,6 +68,8 @@ static func build(parent: Node3D) -> Dictionary:
 	out["eye_local"] = Vector3(0, EYE.y + 0.55, 0)  # eye relative to seat anchor
 	return out
 
+const DOME_STANDBY := 0.22
+
 # ------------------------------------------------------------------ static shell
 # The whole interior renders on layer 2, which the sun's cull mask excludes —
 # a closed steel room must not be lit by a shadowless directional light.
@@ -661,7 +663,7 @@ static func _build_lighting(root: Node3D, out: Dictionary) -> void:
 	dome.light_color = Color(1.0, 0.82, 0.58)
 	dome.omni_range = 1.7
 	dome.omni_attenuation = 1.4
-	dome.light_energy = 0.0   # off until battery on
+	dome.light_energy = DOME_STANDBY   # a faint glow to find the battery switch by
 	dome.shadow_enabled = false
 	root.add_child(dome)
 	out["dome_light"] = dome

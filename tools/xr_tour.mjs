@@ -20,8 +20,10 @@ async function run(cmd){
 const VEHICLES=['tank','jeep','plane','biplane','heli','runner','boat'];
 const LEVELS=['outdoor','city','town','mudpit','castle','gym','beach','island','archipelago','volcano','babyroom','moon','debug'];
 const shots=[];
-if(what!=='level')for(const v of VEHICLES)shots.push({name:'vehicle-'+v,vehicle:v,level:'outdoor'});
-if(what!=='vehicle')for(const l of LEVELS)shots.push({name:'level-'+l,vehicle:'tank',level:l});
+const only=what.includes('-')?what.split(','):null;
+if(only||what!=='level')for(const v of VEHICLES)shots.push({name:'vehicle-'+v,vehicle:v,level:'outdoor'});
+if(only||what!=='vehicle')for(const l of LEVELS)shots.push({name:'level-'+l,vehicle:'tank',level:l});
+if(only)shots.splice(0,shots.length,...shots.filter(s=>only.includes(s.name)));
 const report=[];
 for(const shot of shots){
   await run({menu:true});await sleep(400);
