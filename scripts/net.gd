@@ -78,6 +78,16 @@ var driver_is_host := true
 
 var _round_bcast_t := 0.0            # host: throttle s_round to ~4 Hz
 
+# Tests override these so a test host never beacons onto the real Wi-Fi, where
+# a player pressing JOIN would connect to it (TCVR_LAN_ADDR=127.0.0.1).
+var _port := _env_int("TCVR_PORT", PORT)
+var _bcast_port := _env_int("TCVR_BCAST_PORT", BCAST)
+var _lan_addr := OS.get_environment("TCVR_LAN_ADDR")
+
+static func _env_int(name_: String, fallback: int) -> int:
+	var v := OS.get_environment(name_)
+	return int(v) if v.is_valid_int() else fallback
+
 func _ready() -> void:
 	# Name/team handshake — one-shot per side right after the link is up. The
 	# host's half lives in _on_peer_connected (connected only while host() is
@@ -203,7 +213,9 @@ func host() -> void:
 	leave()
 	_transport = Transport.ENET
 	_peer = ENetMultiplayerPeer.new()
-	_peer.create_server(PORT, 1)
+	if _lan_addr != "":
+		_peer.set_bind_ip(_lan_addr)
+	_peer.create_server(_port, 1)
 	multiplayer.multiplayer_peer = _peer
 	hosting = true
 	# Own the connect/disconnect edges instead of polling get_peers() in
@@ -215,8 +227,8 @@ func host() -> void:
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	_beacon = PacketPeerUDP.new()
 	_beacon.set_broadcast_enabled(true)
-	_beacon.set_dest_address("255.255.255.255", BCAST)
-	print("[net] hosting on :%d, beaconing" % PORT)
+	_beacon.set_dest_address(_lan_addr if _lan_addr != "" else "255.255.255.255", _bcast_port)
+	print("[net] hosting on :%d, beaconing" % _port)
 	# If nobody joins over LAN within the window, ALSO open the relay as
 	# host — previously host() was ENet/LAN-only with no relay fallback of
 	# its own (only search()/join had one), so a host + a remote joiner on a
@@ -257,7 +269,7 @@ func _on_peer_disconnected(id: int) -> void:
 func search() -> void:
 	leave()
 	_listen = PacketPeerUDP.new()
-	_listen.bind(BCAST)
+	_listen.bind(_bcast_port, _lan_addr if _lan_addr != "" else "*")
 	searching = true
 	_search_t = LAN_SEARCH_TIMEOUT     # ...then fall through to the relay
 	print("[net] searching for host beacon (relay fallback in %ds)..." % int(LAN_SEARCH_TIMEOUT))
@@ -350,7 +362,7 @@ func _process(delta: float) -> void:
 			_listen.close()
 			_listen = null
 			_peer = ENetMultiplayerPeer.new()
-			_peer.create_client(ip, PORT)
+			_peer.create_client(ip, _port)
 			multiplayer.multiplayer_peer = _peer
 			client = true
 			print("[net] joining host at ", ip)
