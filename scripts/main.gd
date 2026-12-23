@@ -29,6 +29,10 @@ var _smoke_frames := -1
 # net.gd's _crew_avatar / AvatarRig.configure()'s own doc comment.
 var _local_avatar: AvatarRig = null
 var _pause_lobby: MainMenu = null
+# Bumped every time a mission starts or ends, so a delayed callback can tell
+# it belongs to a mission that is already over.
+var _mission_serial := 0
+var _mission_time := 0        # time of day the running mission was built with
 
 func _ready() -> void:
 	add_to_group("main")
@@ -60,8 +64,10 @@ func _ready() -> void:
 	# ~5s) so it reads as a beat, not an instant cut.
 	Game.game_over.connect(func():
 		if Game.mode == Game.Mode.SOLO:
-			get_tree().create_timer(4.0).timeout.connect(func():
-				if not Game.alive:
+			var serial := _mission_serial
+			# process_always=false: opening the pause board holds the return
+			get_tree().create_timer(4.0, false).timeout.connect(func():
+				if serial == _mission_serial and not Game.alive:
 					to_menu()))
 	if "--smoke" in args:
 		_smoke_frames = 200
@@ -496,6 +502,7 @@ func _on_pause_changed(is_paused: bool) -> void:
 		_pause_lobby.sel_diff = Game.difficulty
 		_pause_lobby.sel_mut = Game.mutator
 		_pause_lobby.sel_time = Game.time_of_day
+		_pause_lobby.sel_endless = Game.endless
 		var cur_veh := _current_vehicle_type()
 		for i in MainMenu.VEHICLES.size():
 			if MainMenu.VEHICLES[i][0] == cur_veh:
@@ -503,6 +510,10 @@ func _on_pause_changed(is_paused: bool) -> void:
 				break
 		_pause_lobby.start_requested.connect(_on_paused_start_requested)
 		_pause_lobby.join_requested.connect(_on_paused_join_requested)
+		_pause_lobby.quit_requested.connect(to_menu, CONNECT_DEFERRED)
+		_pause_lobby.running_setup = {"mode": Game.mode, "level": Game.level_id,
+			"diff": Game.difficulty, "mut": Game.mutator, "time": _mission_time,
+			"endless": Game.endless, "vehicle": cur_veh}
 		add_child(_pause_lobby)
 		var cam: Node3D = rig.get("camera")
 		if cam:
@@ -511,7 +522,9 @@ func _on_pause_changed(is_paused: bool) -> void:
 			if fwd.length() < 0.01:
 				fwd = Vector3.FORWARD
 			fwd = fwd.normalized()
-			_pause_lobby.global_position = cam.global_position + fwd * 2.2 - Vector3(0, 0.15, 0)
+			# Inside the cockpit: at 2.2 m the board sat behind the turret
+			# walls. Same angular size, a third of the distance.
+			_pause_lobby.global_position = cam.global_position + fwd * PAUSE_DIST - Vector3(0, 0.05, 0)
 			# look_at() over Transform3D.looking_at() per this project's own
 			# convention — the latter has silently produced identity here
 			# before. Target a point FURTHER along the same forward
@@ -519,13 +532,22 @@ func _on_pause_changed(is_paused: bool) -> void:
 			# panel's own "front" per MainMenu.pointer()'s plane-normal
 			# math) faces back toward them.
 			_pause_lobby.look_at(_pause_lobby.global_position + fwd, Vector3.UP)
-	elif _pause_lobby and is_instance_valid(_pause_lobby):
+			_pause_lobby.scale = Vector3.ONE * (PAUSE_DIST / 2.2)
+	else:
+		_free_pause_lobby()
+
+const PAUSE_DIST := 0.75
+
+func _free_pause_lobby() -> void:
+	if _pause_lobby and is_instance_valid(_pause_lobby):
 		_pause_lobby.queue_free()
-		_pause_lobby = null
+	_pause_lobby = null
 
 func _on_paused_start_requested(mode: int, level_id: String, diff: int, mutator := "") -> void:
-	var same_mission := mode == Game.mode and level_id == Game.level_id \
-		and diff == Game.difficulty and mutator == Game.mutator and not Game.endless
+	var same_level := level_id == "endless" if Game.endless else level_id == Game.level_id
+	var same_mission := mode == Game.mode and same_level \
+		and diff == Game.difficulty and mutator == Game.mutator \
+		and Game.time_of_day == _mission_time
 	Game.set_paused(false)
 	if same_mission:
 		_swap_vehicle(Game.vehicle)
@@ -635,6 +657,8 @@ func to_menu() -> void:
 	# Game.state flips below, so clear these directly instead.
 	Game.paused = false
 	get_tree().paused = false
+	_free_pause_lobby()
+	_mission_serial += 1
 	Game.state = Game.GState.MENU
 	NetManager.leave()
 	_clear_world()
@@ -672,6 +696,7 @@ func to_menu() -> void:
 	hangar.add_child(_hangar_sun)
 	# the menu board
 	menu = MainMenu.new()
+	menu.apply_setup(Game.last_setup)
 	menu.position = Vector3(0, 1.5, -1.9)
 	hangar.add_child(menu)
 	menu.start_requested.connect(_on_start_requested)
@@ -686,7 +711,7 @@ func to_menu() -> void:
 	_build_preview_env()
 	_display_vehicle(MainMenu.VEHICLES[menu.sel_vehicle][0])
 	_diorama_id = ""
-	_display_level(menu.sel_level)
+	_display_level(menu.sel_level if not menu.sel_endless else "outdoor")
 	_apply_hangar_tod(menu.sel_time)
 	rig.call("to_menu_anchor", hangar)
 
@@ -753,8 +778,9 @@ func _display_vehicle(vid: String) -> void:
 			v = av
 		_:
 			v = PlayerTank.new(_disp_terrain, _disp_proj, _disp_fx)
-	v.set_physics_process(false)
-	v.set_process(false)
+	# set_physics_process(false) before add_child is undone at READY, which let
+	# the preview plane fall and explode in the hangar. Disabling survives it.
+	v.process_mode = Node.PROCESS_MODE_DISABLED
 	_disp_root.add_child(v)
 	# position AFTER add_child and AFTER the vehicle's own _ready/_respawn
 	# (both clobber transforms — see store_capture.gd's identical gotcha),
@@ -909,6 +935,14 @@ func start_game() -> void:
 		hangar = null
 		menu = null
 	_clear_world()
+	_mission_serial += 1
+	_mission_time = Game.time_of_day
+	Game.remember_setup()
+	# headlights and gunfire noise belong to the previous tank
+	Game.player_lights = false
+	Game.noise_t = 0.0
+	if rig is XRRig:
+		rig.reset_unlocks()
 	Game.restart()
 	Game.state = Game.GState.PLAYING
 	EventLog.log_event("level_start", {"mode": Game.mode, "level": Game.level_id,
@@ -1039,7 +1073,11 @@ func start_game() -> void:
 		bub.autoplay = true
 		world.add_child(bub)
 	Sfx.music_game()
-	get_tree().create_timer(2.5).timeout.connect(_start_vo)
+	_apply_ui_visibility(Game.ui_visible)   # a new cockpit must honor a hidden HUD
+	var serial := _mission_serial
+	get_tree().create_timer(2.5).timeout.connect(func():
+		if serial == _mission_serial:
+			_start_vo())
 
 func _start_vo() -> void:
 	if Game.state != Game.GState.PLAYING:
@@ -1227,7 +1265,8 @@ func exit_vehicle() -> void:
 		return
 	var v := current_vehicle
 	print("[vehicle] exiting ", v.name)
-	var dismount_pos: Vector3 = v.global_position - v.global_transform.basis.z * 2.2
+	var side: float = 2.6 if v is PlayerTank else (1.8 if v is PlayerJeep else 2.3)
+	var dismount_pos: Vector3 = v.global_position - v.global_transform.basis.x.normalized() * side
 	dismount_pos.y = terrain.height(dismount_pos.x, dismount_pos.z) + 0.1
 	var dismount := Transform3D(v.global_transform.basis.orthonormalized(), dismount_pos)
 	if rig.on_foot_body == null or not is_instance_valid(rig.on_foot_body):

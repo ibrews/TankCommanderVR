@@ -23,6 +23,7 @@ CHECKS = {
     "controls": ("tools/control_regression.gd", "scenes/control_regression.tscn", [], 120),
     "reach": ("tools/reach_audit.gd", "scenes/reach_audit.tscn", [], 120),
     "qa": ("scripts/gameplay_qa.gd", "scenes/gameplay_qa.tscn", [], 240),
+    "ui": ("tools/ui_regression.gd", "tools/ui_regression.tscn", [], 240),
     "chaos": ("tools/chaos_soak.gd", "tools/chaos_soak.tscn", [], 1500),
 }
 

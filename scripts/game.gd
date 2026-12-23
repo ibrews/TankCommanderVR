@@ -57,6 +57,8 @@ var smooth_turn := false   # false = SNAP turn (default, matches the game's prio
 var sprint_stick := true   # stick-forward-past-threshold sprint, layered alongside arm-swing sprint
 var player_mode: int = PlayerMode.SEATED  # SEATED = in a vehicle cockpit, ON_FOOT = walking around
 var paused := false  # mid-mission pause (menu button) — world/level stays alive, unlike GState.MENU
+# What the player last launched, so the hangar offers it again (persisted).
+var last_setup: Dictionary = {}
 
 signal camera_mode_changed(third: bool)
 signal pause_changed(is_paused: bool)
@@ -167,7 +169,9 @@ var peer_vehicle := ""        # the other player's reported vehicle (versus mode
 
 # fun default the player can keep or edit in the lobby
 func default_name() -> String:
-	return "Tanker_%03d" % (rng.randi() % 1000)
+	# global randi(), not `rng`: rng has a fixed seed, which gave every headset
+	# the same "random" name
+	return "Tanker_%03d" % (randi() % 1000)
 
 func team_tint(t: int) -> Color:
 	match t:
@@ -218,13 +222,22 @@ func _ready() -> void:
 		help_on = cf.get_value("prefs", "help_on", true)
 		smooth_turn = cf.get_value("prefs", "smooth_turn", false)
 		sprint_stick = cf.get_value("prefs", "sprint_stick", true)
+		display_name = cf.get_value("prefs", "display_name", "")
+		last_setup = cf.get_value("prefs", "last_setup", {})
 
 func save_prefs() -> void:
 	var cf := ConfigFile.new()
 	cf.set_value("prefs", "help_on", help_on)
 	cf.set_value("prefs", "smooth_turn", smooth_turn)
 	cf.set_value("prefs", "sprint_stick", sprint_stick)
+	cf.set_value("prefs", "display_name", display_name)
+	cf.set_value("prefs", "last_setup", last_setup)
 	cf.save("user://prefs.cfg")
+
+func remember_setup() -> void:
+	last_setup = {"mode": mode, "level": level_id, "diff": difficulty, "mut": mutator,
+		"vehicle": vehicle, "time": time_of_day, "endless": endless}
+	save_prefs()
 
 func diff(easy: float, med: float, hard: float) -> float:
 	return [easy, med, hard][clampi(difficulty, 0, 2)]

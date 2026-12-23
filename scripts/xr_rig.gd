@@ -627,6 +627,7 @@ const FAR_OFFSET := Vector3(0, 3.0, 8.0 + FAR_EXTRA_BACK)
 func attach_to_vehicle(v: Node3D, show_establishing_shot: bool = false) -> void:
 	tank = v
 	Game.player_mode = Game.PlayerMode.SEATED
+	_exit_hold = -1.0
 	_set_on_foot_active(false)
 	if on_foot_body and is_instance_valid(on_foot_body):
 		on_foot_body.enabled = false
@@ -1067,6 +1068,10 @@ func _physics_process(delta: float) -> void:
 	var menu_pressed := hand_l.is_button_pressed("menu_button") or hand_r.is_button_pressed("menu_button")
 	if menu_pressed and not get_meta("menu_btn_was", false):
 		Game.toggle_pause()
+		if is_instance_valid(tank):
+			tank.call("set_stick_drive", Vector2.ZERO)
+			tank.call("set_stick_turret", Vector2.ZERO)
+			tank.call("set_mg", false)
 		# Alex: "pause menu cannot be navigated" -- root cause: _menu_pointer()
 		# (below, per-hand) treats menu_button as a CLICK too, and it's still
 		# physically held down this same frame from the very press that just
@@ -1182,6 +1187,7 @@ func _physics_process(delta: float) -> void:
 		if _a_hold > 0.0 and _a_hold < 0.3 and hand_r.holding == null:
 			Sfx.set_radio_station((Sfx.radio_station + 1) % Sfx.STATIONS.size())
 			hand_r.pulse(0.3, 0.03)
+			_sync_radio_knob()
 		_a_hold = 0.0
 	_mp_hotkeys(delta)
 	if Game.player_mode == Game.PlayerMode.ON_FOOT:
@@ -1337,7 +1343,16 @@ func _feed_stick_sprint() -> void:
 # just being close + holding left trigger or B should be enough").
 # current_vehicle keeps priority (it's the seat you bailed from mid-mission)
 # but any cockpit-bearing vehicle in range works now.
-const ENTRY_RADIUS := 2.5
+const ENTRY_RADIUS := 3.2   # horizontal: the seat is up inside the hull
+
+func _entry_distance(anchor: Node3D) -> float:
+	var offset := on_foot_body.global_position - anchor.global_position
+	return Vector2(offset.x, offset.z).length()
+
+# Grapple and climbing powers are found per mission.
+func reset_unlocks() -> void:
+	_grapple_acquired = false
+	_climb_acquired = false
 var _reentry_grip_was := false
 var _exit_hold := 0.0
 # Tap-vs-hold state for the three multiplexed face buttons (see the
@@ -1361,7 +1376,7 @@ func _check_reentry() -> void:
 		or hand_l.effective_trigger() > 0.7 or hand_r.is_button_pressed("by_button")
 	if v and is_instance_valid(v):
 		var anchor: Node3D = v.cockpit["seat_anchor"]
-		if on_foot_body.global_position.distance_to(anchor.global_position) < ENTRY_RADIUS \
+		if _entry_distance(anchor) < ENTRY_RADIUS \
 				and gripping and not _reentry_grip_was:
 			m.call_deferred("enter_vehicle", v)
 	_reentry_grip_was = gripping
@@ -1379,12 +1394,24 @@ func _nearest_enterable_vehicle() -> Node3D:
 		var ck: Dictionary = cand.get("cockpit")
 		if ck.is_empty() or not ck.has("seat_anchor"):
 			continue
-		var d := on_foot_body.global_position.distance_to(
-			(ck["seat_anchor"] as Node3D).global_position)
+		var d := _entry_distance(ck["seat_anchor"])
 		if d < best_d:
 			best_d = d
 			best = cand
 	return best
+
+# An A-tap changes the station too; keep the cockpit knob and label in step.
+func _sync_radio_knob() -> void:
+	if not is_instance_valid(tank) or not ("cockpit" in tank):
+		return
+	var ck: Dictionary = tank.cockpit
+	var knob = ck.get("controls", {}).get("radio_channel")
+	if knob:
+		knob.value = float(Sfx.radio_station) / float(Sfx.STATIONS.size() - 1)
+		knob._apply()
+	var label = ck.get("labels", {}).get("radio_station")
+	if label:
+		label.text = Sfx.STATIONS[Sfx.radio_station]
 
 func _dz(v: float) -> float:
 	return v if absf(v) > 0.12 else 0.0

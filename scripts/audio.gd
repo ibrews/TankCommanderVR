@@ -198,6 +198,9 @@ func music_menu() -> void:
 func music_game() -> void:
 	_music_mode = "game"
 	_threat = 0.0
+	# a level with no enemies never reports a threat of its own, so clear the
+	# last fight's or combat music follows you there
+	_threat_target = 0.0
 	# per-level calm track + its variation ("_b") — the game alternates
 	# between them on a randomized timer so the loop never wears out
 	var calm_name: String = Levels.current.get("calm_track", "music_calm")

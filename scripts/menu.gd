@@ -6,6 +6,7 @@ extends Node3D
 
 signal start_requested(mode: int, level_id: String, difficulty: int, mutator: String)
 signal join_requested
+signal quit_requested           # pause board only: back to the hangar
 # hangar live previews (main.gd): vehicle model, level diorama, TOD lighting
 signal vehicle_changed(vehicle_id: String)
 signal level_changed(level_id: String)
@@ -67,11 +68,33 @@ const HOWTO := [
 # overlay rather than the real hangar menu -- skips the welcome VO/menu
 # music, which would otherwise replay every time the player pauses.
 var is_pause_overlay := false
+# Pause board only: what is running now, to label START honestly.
+var running_setup: Dictionary = {}
+
+# Restore the previous mission's picks (a dictionary from Game.last_setup).
+func apply_setup(setup: Dictionary) -> void:
+	if setup.is_empty():
+		return
+	sel_endless = bool(setup.get("endless", false))
+	sel_mode = int(setup.get("mode", sel_mode))
+	if sel_mode != Game.Mode.SOLO:
+		sel_mode = Game.Mode.SOLO   # never re-host a session by surprise
+	var level := str(setup.get("level", sel_level))
+	if Levels.CONFIGS.has(level):
+		sel_level = level
+	sel_diff = clampi(int(setup.get("diff", sel_diff)), 0, 2)
+	sel_mut = str(setup.get("mut", sel_mut))
+	sel_time = clampi(int(setup.get("time", sel_time)), 0, 2)
+	var veh := str(setup.get("vehicle", "tank"))
+	for i in VEHICLES.size():
+		if VEHICLES[i][0] == veh:
+			sel_vehicle = i
 
 func _ready() -> void:
 	add_to_group("menu")
 	_http = HTTPRequest.new()
 	add_child(_http)
+	_http.process_mode = Node.PROCESS_MODE_ALWAYS   # uploads work while paused
 	_http.request_completed.connect(_on_log_uploaded)
 	_build_board()
 	_show_main()
@@ -159,10 +182,10 @@ func _show_main() -> void:
 	_text("BATTLEFIELD", Vector2(-0.93, 0.33), 15, Color(0.7, 0.75, 0.7))
 	for i in Levels.ORDER.size():
 		var id: String = Levels.ORDER[i]
-		var row := i / 6
-		var col := i % 6
+		var row := i / 7
+		var col := i % 7
 		_button("level:" + id, Levels.CONFIGS[id]["title"],
-			Vector2(-0.915 + col * 0.365, 0.26 - row * 0.135), Vector2(0.335, 0.12), 11)
+			Vector2(-0.954 + col * 0.318, 0.26 - row * 0.135), Vector2(0.305, 0.12), 9)
 	_text("DIFFICULTY", Vector2(-0.94, 0.02), 15, Color(0.7, 0.75, 0.7))
 	for i in 3:
 		_button("diff:%d" % i, ["EASY", "MEDIUM", "HARD"][i], Vector2(-0.80 + i * 0.42, -0.05), Vector2(0.38, 0.12), 14)
@@ -170,33 +193,75 @@ func _show_main() -> void:
 	_text("SILLY MODE", Vector2(-0.94, -0.17), 15, Color(0.7, 0.75, 0.7))
 	for i in MUTATORS.size():
 		_button("mut:" + MUTATORS[i][0], MUTATORS[i][1], Vector2(-0.86 + i * 0.44, -0.24), Vector2(0.41, 0.12), 14)
-	_button("vehcycle", "VEHICLE: " + VEHICLES[sel_vehicle][1], Vector2(-0.72, -0.42), Vector2(0.85, 0.14), 15)
-	_button("howto", "HOW TO PLAY", Vector2(0.22, -0.42), Vector2(0.62, 0.14), 16)
+	_button("vehcycle", "VEHICLE: " + VEHICLES[sel_vehicle][1], Vector2(-0.70, -0.42), Vector2(0.80, 0.14), 15)
+	_button("howto", "HOW TO PLAY", Vector2(0.02, -0.42), Vector2(0.56, 0.14), 14)
 	# self-reported display name (Meta username API needs a GDExtension that
 	# doesn't exist for Godot yet — auto-gen a fun default, click to re-roll)
 	if Game.display_name == "":
 		Game.display_name = Game.default_name()
 	_button("namereroll", Game.display_name, Vector2(0.88, 0.63), Vector2(0.5, 0.11), 11)
-	_button("helptoggle", "HELP: ON" if Game.help_on else "HELP: OFF", Vector2(0.72, -0.42), Vector2(0.42, 0.14), 12)
-	_button("viewtoggle", ["VIEW: 1ST", "VIEW: 3RD", "VIEW: FAR"][Game.cam_mode], Vector2(1.14, -0.42), Vector2(0.42, 0.14), 12)
+	_button("helptoggle", "HELP: ON" if Game.help_on else "HELP: OFF", Vector2(0.53, -0.42), Vector2(0.40, 0.14), 12)
+	_button("viewtoggle", ["VIEW: 1ST", "VIEW: 3RD", "VIEW: FAR"][Game.cam_mode], Vector2(0.95, -0.42), Vector2(0.38, 0.14), 12)
 	# Runner (on-foot) locomotion prefs — only meaningful once you're walking,
 	# but kept on the main page (not buried in HOWTO, which is read-only text)
 	# same as help/view above so they're reachable without a dedicated menu.
 	_text("RUNNER", Vector2(-1.0, -0.545), 13, Color(0.7, 0.75, 0.7))
 	_button("turntoggle", "TURN: SMOOTH" if Game.smooth_turn else "TURN: SNAP", Vector2(-0.78, -0.58), Vector2(0.5, 0.13), 12)
 	_button("sprinttoggle", "STICK SPRINT: ON" if Game.sprint_stick else "STICK SPRINT: OFF", Vector2(-0.19, -0.58), Vector2(0.62, 0.13), 12)
-	_button("start", "START!", Vector2(0.62, -0.58), Vector2(0.58, 0.19), 26)
+	_button("start", "START!", Vector2(0.62, -0.59), Vector2(0.58, 0.19), 26)
 	# help/support: ship this session's log to the relay for triage
 	_button("uploadlog", "UPLOAD LOG", Vector2(-0.85, -0.70), Vector2(0.42, 0.11), 11)
 	_upload_btn = _buttons.back()
 	_text("point + trigger · hands work too: pinch = trigger, squeeze = grab", Vector2(-0.15, -0.70), 11, Color(0.55, 0.6, 0.55))
-	_text("secret: squeeze EVERYTHING + A...", Vector2(0.55, -0.80), 10, Color(0.45, 0.5, 0.45))
+	if is_pause_overlay:
+		_button("hangar", "QUIT TO HANGAR", Vector2(0.62, -0.75), Vector2(0.58, 0.11), 13)
+	else:
+		_text("secret: squeeze EVERYTHING + A...", Vector2(0.55, -0.80), 10, Color(0.45, 0.5, 0.45))
 	# Alex: "we need to list the build number and date on the lobby menu" --
 	# this line already existed but at font size 9 in near-invisible dim
 	# gray, easy to miss entirely. Made it actually readable.
 	_text("BUILD v%s (%d) · %s" % [BuildInfo.VERSION, BuildInfo.CODE, BuildInfo.BUILT],
 		Vector2(-1.02, -0.80), 13, Color(0.75, 0.78, 0.72), true)
 	_refresh_selection()
+	if is_pause_overlay:
+		_draw_on_top()
+
+# The pause board lives inside the cockpit, so draw it over the geometry
+# around it. Priorities keep board < buttons < text.
+func _draw_on_top() -> void:
+	for child in get_children():
+		if child is Label3D:
+			child.no_depth_test = true
+			child.render_priority = 6
+			child.outline_render_priority = 5
+		elif child is MeshInstance3D:
+			var mat: BaseMaterial3D = child.material_override
+			if mat == null and child.mesh and child.mesh.get_surface_count() > 0:
+				mat = child.mesh.surface_get_material(0)
+				if mat:
+					mat = mat.duplicate()
+					child.material_override = mat
+			if mat:
+				mat.no_depth_test = true
+				mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				mat.render_priority = 4 if child.position.z > 0.0 else 3
+
+# START on the pause board either resumes, swaps vehicle or restarts.
+func _refresh_start_label() -> void:
+	if running_setup.is_empty():
+		return
+	for b in _buttons:
+		if b.id != "start":
+			continue
+		var level_same: bool = sel_endless if running_setup.endless else (not sel_endless and sel_level == running_setup.level)
+		var same: bool = level_same and sel_mode == running_setup.mode and sel_diff == running_setup.diff \
+			and sel_mut == running_setup.mut and sel_time == running_setup.time
+		if not same:
+			b.label.text = "NEW MISSION"
+		elif VEHICLES[sel_vehicle][0] != running_setup.vehicle:
+			b.label.text = "SWAP VEHICLE"
+		else:
+			b.label.text = "RESUME"
 
 func _show_howto(p: int) -> void:
 	_clear_page()
@@ -210,6 +275,8 @@ func _show_howto(p: int) -> void:
 	if p < 4:
 		_button("howto_next", "NEXT >", Vector2(0.0, -0.55), Vector2(0.5, 0.16), 18)
 	_button("howto_close", "DONE", Vector2(0.8, -0.55), Vector2(0.5, 0.16), 18)
+	if is_pause_overlay:
+		_draw_on_top()
 	Sfx.vo("vo_howto%d" % mini(p, 4), 3, 3.0)
 
 func _refresh_selection() -> void:
@@ -225,6 +292,7 @@ func _refresh_selection() -> void:
 		elif id.begins_with("mut:"):
 			sel = id == "mut:" + sel_mut
 		b.mat.albedo_color = BTN_SEL if sel else (BTN_HOVER if b == _hovered else BTN_COL)
+	_refresh_start_label()
 
 func _mode_index(m: int) -> int:
 	return [Game.Mode.SOLO, Game.Mode.COOP, Game.Mode.VERSUS, Game.Mode.PLANE].find(m)
@@ -387,6 +455,8 @@ func pointer(from: Vector3, dir: Vector3, clicked: bool) -> Dictionary:
 func _press(id: String) -> void:
 	Sfx.play_ui("ui_select", -6.0)
 	match id:
+		"hangar":
+			quit_requested.emit()
 		"howto":
 			_show_howto(1)
 		"howto_prev":
@@ -401,6 +471,7 @@ func _press(id: String) -> void:
 			start_requested.emit(sel_mode, "endless" if sel_endless else sel_level, sel_diff, sel_mut)
 		"namereroll":
 			Game.display_name = Game.default_name()
+			Game.save_prefs()
 			_show_main()
 		"helptoggle":
 			Game.help_on = not Game.help_on
