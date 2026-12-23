@@ -176,6 +176,7 @@ class Creeper:
 		var gp := global_position
 		var to_p := player.global_position - gp
 		var d := Vector2(to_p.x, to_p.z).length()
+		var near := to_p.length()   # an aircraft overhead is not in reach
 		if _fuse >= 0.0:
 			_fuse -= delta
 			_mat.albedo_color = Color(3, 3, 3) if fmod(_fuse, 0.24) < 0.12 else Color(1, 1, 1)
@@ -183,17 +184,18 @@ class Creeper:
 				var fx: FxPool = get_tree().get_first_node_in_group("fx")
 				if fx:
 					fx.explosion(gp + Vector3(0, 0.8, 0), true, player.global_position)
-				if player.has_method("take_damage") and d < 9.0:
+				if player.has_method("take_damage") and near < 9.0:
 					player.take_damage(20.0, gp)
 				queue_free()
 			return
 		if d < 60.0:
-			look_at(Vector3(player.global_position.x, gp.y, player.global_position.z), Vector3.UP, true)
+			if d > 0.5:
+				look_at(Vector3(player.global_position.x, gp.y, player.global_position.z), Vector3.UP, true)
 			var dir := Vector3(to_p.x, 0, to_p.z).normalized()
 			var ty := terrain.height(gp.x, gp.z) + 0.05
 			velocity = dir * 3.4 + Vector3(0, clampf((ty - gp.y) / delta, -10, 10), 0)
 			move_and_slide()
-		if d < 6.0:
+		if near < 6.0:
 			_fuse = 1.5
 			Sfx.play_at("static_loop", gp, 2.0, 2.2, 60.0)  # the hiss
 			Sfx.vo("vo_creeper", 2, 60.0)
@@ -337,6 +339,8 @@ class GiantBaby:
 		_contact_cd = maxf(0.0, _contact_cd - delta)
 		if _contact_cd > 0.0 or not player.has_method("take_damage"):
 			return
+		if player.global_position.y - global_position.y > 48.0:
+			return   # flying over the top of its head (body is ~46 m tall)
 		var d := Vector2(global_position.x, global_position.z).distance_to(
 			Vector2(player.global_position.x, player.global_position.z))
 		if d < CONTACT_RADIUS:

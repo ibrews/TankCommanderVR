@@ -217,7 +217,8 @@ class Gunner:
 		var gp := global_position
 		var to_p := player.global_position - gp
 		var flat_d := Vector2(to_p.x, to_p.z).length()
-		look_at(Vector3(player.global_position.x, gp.y, player.global_position.z), Vector3.UP, true)
+		if flat_d > 0.5:   # run over: nothing to face
+			look_at(Vector3(player.global_position.x, gp.y, player.global_position.z), Vector3.UP, true)
 		# shuffle sideways a bit, keep ~50 m
 		var mv := Vector3.ZERO
 		if flat_d > 70.0:

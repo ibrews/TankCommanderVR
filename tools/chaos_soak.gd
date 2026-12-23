@@ -862,6 +862,7 @@ func _scripted() -> void:
 	await _s_boss()
 	await _s_foot_hazards()
 	await _s_lights()
+	await _s_overhead()
 
 # Standing still right after spawn must not hurt, on any level, in any vehicle.
 func _s_spawns() -> void:
@@ -1137,12 +1138,48 @@ func _s_lights() -> void:
 	await _start("tank", "outdoor", 1, "", 2)
 	await _to_menu()
 
+# things on the ground must not reach an aircraft far overhead
+func _s_overhead() -> void:
+	_ctx = "scripted flying over the baby"
+	await _start("heli", "babyroom")
+	await _calm_waves_off()
+	var babies: Array = main_inst.world.get_children().filter(func(n: Node) -> bool: return n is Npc.GiantBaby)
+	if babies.is_empty():
+		_violate("boss", "no giant baby in the baby room")
+	else:
+		var heli: Node3D = main_inst.current_vehicle
+		for i in 30:
+			heli.global_position = babies[0].global_position + Vector3(0, 70, 0)
+			await _secs(0.1)
+		if Game.hp < Game.MAX_HP:
+			_violate("boss", "the baby hurt a helicopter 70m up (hp %.0f)" % Game.hp)
+	_ctx = "scripted run over a gunner"
+	await _start("tank", "outdoor")
+	await _calm()
+	var em := _enemy_manager()
+	em.process_mode = Node.PROCESS_MODE_INHERIT
+	em._running = false
+	var g := EnemyLight.Gunner.new(main_inst.terrain, main_inst.projectiles, main_inst.current_vehicle)
+	em.add_child(g)
+	g.global_position = main_inst.current_vehicle.global_position
+	await _secs(0.5)
+	await _to_menu()
+
+# waves off, level actors left in place
+func _calm_waves_off() -> void:
+	var em := _enemy_manager()
+	if em:
+		em.process_mode = Node.PROCESS_MODE_DISABLED
+		for c in em.get_children():
+			c.queue_free()
+	await _secs(0.1)
+
 # reset must not delete the Baby Room boss, dead or alive
 func _s_boss() -> void:
 	_ctx = "scripted boss reset"
 	await _start("tank", "babyroom")
 	for killed in [false, true]:
-		var babies := main_inst.world.get_children().filter(func(n: Node) -> bool: return n is Npc.GiantBaby)
+		var babies: Array = main_inst.world.get_children().filter(func(n: Node) -> bool: return n is Npc.GiantBaby)
 		if babies.size() != 1:
 			_violate("boss", "%d giant babies in the baby room" % babies.size())
 			break
@@ -1152,7 +1189,7 @@ func _s_boss() -> void:
 		Game.hp = Game.MAX_HP
 		await _tap("left_hand", "primary_click")
 		await _secs(0.5)
-		var after := main_inst.world.get_children().filter(func(n: Node) -> bool:
+		var after: Array = main_inst.world.get_children().filter(func(n: Node) -> bool:
 			return n is Npc.GiantBaby and not n.is_queued_for_deletion())
 		if after.size() != 1 or not after[0].is_in_group("enemies") or after[0].hp < Tune.v("baby_hp"):
 			_violate("boss", "reset lost the giant baby (killed first: %s)" % killed)
