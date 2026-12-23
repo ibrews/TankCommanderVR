@@ -150,7 +150,7 @@ func _ready() -> void:
 	Game.round_state_changed.connect(_update_plaque)
 	Game.round_ended.connect(_on_round_ended)
 	# spawn placement
-	global_position = Vector3(Terrain.SPAWN_CENTER.x, 0, Terrain.SPAWN_CENTER.y)
+	global_position = Vector3(terrain.spawn.x, 0, terrain.spawn.y)
 	global_position.y = terrain.height(global_position.x, global_position.z) + 0.04
 	_update_plaque()
 
@@ -518,7 +518,7 @@ func _on_game_over() -> void:
 	_set_lamp("engine", false)
 
 func _on_restart() -> void:
-	global_position = Vector3(Terrain.SPAWN_CENTER.x, 0, Terrain.SPAWN_CENTER.y)
+	global_position = Vector3(terrain.spawn.x, 0, terrain.spawn.y)
 	global_position.y = terrain.height(global_position.x, global_position.z) + 0.04
 	yaw = PI
 	_spd = 0.0

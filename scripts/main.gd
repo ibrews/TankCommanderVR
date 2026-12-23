@@ -616,7 +616,7 @@ func _swap_vehicle(new_veh: String) -> void:
 			vehicle = player
 	if on_foot:
 		var dismount := Transform3D()
-		dismount.origin = Vector3(Terrain.SPAWN_CENTER.x, 0, Terrain.SPAWN_CENTER.y)
+		dismount.origin = Vector3(terrain.spawn.x, 0, terrain.spawn.y)
 		dismount.origin.y = terrain.height(dismount.origin.x, dismount.origin.z) + 0.1
 		rig.call("enter_on_foot", world, dismount)
 	else:
@@ -1017,12 +1017,12 @@ func start_game() -> void:
 			vehicle = player
 	if on_foot:
 		var dismount := Transform3D()
-		dismount.origin = Vector3(Terrain.SPAWN_CENTER.x, 0, Terrain.SPAWN_CENTER.y)
+		dismount.origin = Vector3(terrain.spawn.x, 0, terrain.spawn.y)
 		dismount.origin.y = terrain.height(dismount.origin.x, dismount.origin.z) + 0.1
 		if Levels.current.has("sphere_world"):
 			# start standing on top of the planet, not on the plain below
 			var sw: Dictionary = Levels.current["sphere_world"]
-			dismount.origin = Vector3(Terrain.SPAWN_CENTER.x, float(sw["height"]) + float(sw["radius"]) + 0.3, Terrain.SPAWN_CENTER.y)
+			dismount.origin = Vector3(terrain.spawn.x, float(sw["height"]) + float(sw["radius"]) + 0.3, terrain.spawn.y)
 		rig.call("enter_on_foot", world, dismount)
 	else:
 		world.add_child(vehicle)
@@ -1117,7 +1117,7 @@ func _spawn_on_foot_pickables() -> void:
 		["slaw_blaster", Vector2(0.0, -8.0)],
 	]
 	for entry in offsets:
-		var pos: Vector2 = Terrain.SPAWN_CENTER + (entry[1] as Vector2)
+		var pos: Vector2 = terrain.spawn + (entry[1] as Vector2)
 		var prop: RigidBody3D
 		match entry[0]:
 			"grapple_hook":
@@ -1157,7 +1157,7 @@ func _spawn_on_foot_pickables() -> void:
 # drop — it's a bonus level).
 func _build_sphere_world(sw: Dictionary) -> void:
 	var r := float(sw["radius"])
-	var center := Vector3(Terrain.SPAWN_CENTER.x, float(sw["height"]), Terrain.SPAWN_CENTER.y)
+	var center := Vector3(terrain.spawn.x, float(sw["height"]), terrain.spawn.y)
 	# planet body: built-in SphereMesh (Godot's own primitive — winding
 	# guaranteed) + matching collider
 	var body := StaticBody3D.new()

@@ -18,8 +18,12 @@ func _process(delta: float) -> void:
 		return
 	elapsed = 0.0
 	samples += 1
+	_take_command()
 	var state := {"sample": samples, "state": Game.state, "paused": Game.paused,
-		"fps": Engine.get_frames_per_second(), "draws": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)}
+		"fps": Engine.get_frames_per_second(), "draws": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+		"vehicle": Game.vehicle, "level": Game.level_id, "command": _last_command,
+		"cpu_ms": Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+		"prims": Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)}
 	if main.rig is XRRig:
 		var rig: XRRig = main.rig
 		state["eye"] = _vec(rig.camera.global_position)
@@ -57,6 +61,29 @@ func _process(delta: float) -> void:
 	var file := FileAccess.open("user://xr_audit.json", FileAccess.WRITE)
 	if file:
 		file.store_string(JSON.stringify(state))
+
+# Mission selection only, for tours across vehicles and battlefields: write
+# {"id": n, "vehicle": "jeep", "level": "city", "time": 0} or {"id": n, "menu": true}
+# to user://xr_command.json. Hand input still comes only from the simulator.
+var _last_command := 0
+
+func _take_command() -> void:
+	const PATH := "user://xr_command.json"
+	if not FileAccess.file_exists(PATH):
+		return
+	var cmd = JSON.parse_string(FileAccess.get_file_as_string(PATH))
+	if not (cmd is Dictionary) or int(cmd.get("id", 0)) == _last_command:
+		return
+	_last_command = int(cmd.get("id", 0))
+	if Game.paused:
+		Game.set_paused(false)
+	if main.menu == null:
+		main.to_menu()
+	if cmd.get("menu", false):
+		return
+	Game.vehicle = str(cmd.get("vehicle", "tank"))
+	Game.time_of_day = int(cmd.get("time", 0))
+	main.menu.start_requested.emit(Game.Mode.SOLO, str(cmd.get("level", "outdoor")), 1, "")
 
 func _vec(v: Vector3) -> Array[float]:
 	return [v.x, v.y, v.z]

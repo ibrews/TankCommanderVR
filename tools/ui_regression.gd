@@ -29,6 +29,7 @@ func _ready() -> void:
 	await _check_pause_board()
 	await _check_death_then_pause()
 	await _check_setup_restored()
+	await _check_spawns()
 	print("[ui] %d failure(s)" % _failures)
 	get_tree().paused = false
 	get_tree().quit(1 if _failures else 0)
@@ -150,3 +151,19 @@ func _check_setup_restored() -> void:
 	if cf.load("user://prefs.cfg") == OK:
 		saved = cf.get_value("prefs", "last_setup", {})
 	_check("last setup is saved to disk", saved.get("level") == "city", str(saved))
+
+
+# Starting a battlefield must not kill you: volcano once spawned the tank in lava.
+func _check_spawns() -> void:
+	for level: String in Levels.ORDER:
+		main.to_menu()
+		await _wait(0.2)
+		await _start(level, "tank")
+		await _wait(2.0)
+		var p: Node3D = main.player
+		if p == null:          # sphere world puts XR players on foot
+			continue
+		var floor_y: float = float(Levels.current.get("lava_y", -100.0)) + 1.0
+		_check("spawning on %s is survivable" % level,
+			Game.alive and Game.hp >= 100.0 and p.global_position.y > floor_y,
+			"y=%.1f hp=%.0f" % [p.global_position.y, Game.hp])
