@@ -881,10 +881,16 @@ func _s_exits() -> void:
 		_ctx = "scripted exit %s" % veh
 		await _start(veh, "outdoor")
 		await _calm()
-		_set_input("left_hand", "primary", Vector2(0, 1))
-		await _secs(1.0)
+		if veh == "heli":
+			# no hatch lever: sink to the deck first, or it ejects on a chute
+			_set_input("left_hand", "primary", Vector2(0, -1))
+			await _secs(7.0)
+			_release_all()
+		else:
+			_set_input("left_hand", "primary", Vector2(0, 1))
+			await _secs(1.0)
 		# exit with the stick still held: the abandoned vehicle must stop
-		main_inst.exit_vehicle()
+		main_inst.request_exit_vehicle()
 		var v: Node3D = main_inst.current_vehicle
 		_release_all()
 		await _secs(2.0)
@@ -904,7 +910,7 @@ func _s_exits() -> void:
 		await _a_drive()
 		_release_all()
 		# die on foot, respawn on foot
-		main_inst.exit_vehicle()
+		main_inst.request_exit_vehicle()
 		await _secs(0.5)
 		_teleport_body(Vector3(60, main_inst.terrain.height(60, 20) + 0.2, 20))
 		await _secs(0.5)
@@ -923,7 +929,7 @@ func _s_exits() -> void:
 			if Game.hp < hp_before:
 				_violate("exit", "the parked on-foot body still takes damage while seated")
 		# held item across a level teardown
-		main_inst.exit_vehicle()
+		main_inst.request_exit_vehicle()
 		await _secs(0.3)
 		await _a_pickup()
 		_set_input("right_hand", "grip", 1.0)

@@ -50,6 +50,8 @@ class Heli:
 
 	func _respawn() -> void:
 		_crashed = false
+		if engine_p and not engine_p.playing:
+			engine_p.play()
 		collective = 0.5
 		global_position = Vector3(terrain.spawn.x, terrain.height(terrain.spawn.x, terrain.spawn.y) + 14.0, terrain.spawn.y)
 		basis = Basis(Vector3.UP, PI)
@@ -320,6 +322,10 @@ class Heli:
 			return
 		rotor.rotation.z += (8.0 + collective * 22.0) * delta
 		tail_rotor.rotation.x += 30.0 * delta
+		if not _crewed():
+			# empty helicopter: sink gently (and stay enterable) instead of
+			# holding the last collective and climbing away
+			collective = move_toward(collective, 0.36, delta * 0.3)
 		var cyc := cyclic if cyclic.length() > 0.05 else stick_fallback
 		collective = clampf(collective + stick_coll * delta * 0.5, 0.0, 1.0)
 		# arcade heli: collective lifts, cyclic tilts + translates
@@ -387,14 +393,30 @@ class Heli:
 		_crashed = true
 		fx.explosion(global_position, true, global_position)
 		Sfx.play_at("crash", global_position, 4.0)
-		Game.damage_player(40.0)
 		visible = false
+		if not _crewed():
+			engine_p.stop()   # an abandoned wreck stays down and costs nothing
+			return
+		Game.damage_player(40.0)
 		_rumble(1.0, 0.4)
 		if Game.alive:
 			get_tree().create_timer(3.0).timeout.connect(_respawn)
 
+	# False once the pilot has left: hits on the empty aircraft are not theirs.
+	func _crewed() -> bool:
+		var m := get_tree().get_first_node_in_group("main")
+		return m == null or (Game.player_mode == Game.PlayerMode.SEATED and m.current_vehicle == self)
+
+	func release_controls() -> void:
+		stick_coll = 0.0
+		stick_yaw = 0.0
+		yaw_pedal = 0.0
+		cyclic = Vector2.ZERO
+		stick_fallback = Vector2.ZERO
+		mg_held = false
+
 	func take_damage(amount: float, at: Vector3) -> void:
-		if not Game.alive or _crashed:
+		if not Game.alive or _crashed or not _crewed():
 			return
 		Game.damage_player(amount)
 		Sfx.play_at("hit", at, 0.0)

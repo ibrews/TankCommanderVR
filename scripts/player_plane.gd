@@ -45,6 +45,8 @@ func _ready() -> void:
 
 func _respawn() -> void:
 	_crashed = false
+	if engine_p and not engine_p.playing:
+		engine_p.play()
 	speed = 35.0
 	throttle = 0.6
 	bombs = 12
@@ -352,14 +354,29 @@ func _crash() -> void:
 	_crashed = true
 	fx.explosion(global_position, true, global_position)
 	Sfx.play_at("crash", global_position, 4.0)
-	Game.damage_player(45.0)
 	visible = false
+	if not _crewed():
+		engine_p.stop()   # an abandoned plane stays wrecked and costs nothing
+		return
+	Game.damage_player(45.0)
 	_rumble(1.0, 0.4)
 	if Game.alive:
 		get_tree().create_timer(3.0).timeout.connect(_respawn)
 
+# False once the pilot has bailed out: hits on the empty aircraft are not theirs.
+func _crewed() -> bool:
+	var m := get_tree().get_first_node_in_group("main")
+	return m == null or (Game.player_mode == Game.PlayerMode.SEATED and m.current_vehicle == self)
+
+# The pilot is leaving. The throttle lever stays where it was: the plane flies on.
+func release_controls() -> void:
+	stick = Vector2.ZERO
+	stick_fallback = Vector2.ZERO
+	stick_throttle = 0.0
+	mg_held = false
+
 func take_damage(amount: float, at: Vector3) -> void:
-	if not Game.alive or _crashed:
+	if not Game.alive or _crashed or not _crewed():
 		return
 	Game.damage_player(amount)
 	Sfx.play_at("hit", at, 0.0)

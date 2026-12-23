@@ -27,6 +27,7 @@ var _rumble_cb: Callable = Callable()
 var engine_p: AudioStreamPlayer3D
 var gun_pivot: Node3D
 var speed_label: Label3D
+var _throttle_lever: VRControl.Lever
 
 func _init(t: Terrain, p: Projectiles, f: FxPool) -> void:
 	terrain = t
@@ -111,6 +112,7 @@ func _build() -> void:
 	thr.position = Vector3(-0.4, 0.25, -0.22)
 	root.add_child(thr)
 	thr.value_changed.connect(func(v: float) -> void: throttle = clampf(v, -0.3, 1.0))
+	_throttle_lever = thr
 	# rocket button
 	var rkt := VRControl.PushButton.create(Color(0.85, 0.12, 0.1), 0.03)
 	rkt.position = Vector3(0.45, 0.28, -0.26)
@@ -233,6 +235,15 @@ func take_damage(amount: float, at: Vector3) -> void:
 	Sfx.play_at("hit", at, -4.0)
 	if _rumble_cb.is_valid():
 		_rumble_cb.call(0.5, 0.2)
+
+# The skipper is leaving: close the throttle so the empty boat drifts to a stop.
+func release_controls() -> void:
+	stick_drive = Vector2.ZERO
+	stick_turret = Vector2.ZERO
+	mg_held = false
+	rudder = 0.0
+	throttle = 0.0
+	_throttle_lever.value = 0.0
 
 # rig hooks
 func set_stick_drive(v: Vector2) -> void: stick_drive = v

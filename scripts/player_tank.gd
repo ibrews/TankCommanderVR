@@ -1008,6 +1008,20 @@ func fire_rockets() -> void:
 	cockpit["labels"]["rockets"].text = "RKT %d" % rockets_left
 	_rumble(0.5, 0.1)
 
+# The driver is leaving: nothing may stay latched on an empty tank (a held stick
+# or a gunner-seat drive latch kept it driving on its own).
+func release_controls() -> void:
+	stick_drive = Vector2.ZERO
+	stick_turret = Vector2.ZERO
+	turret_input = Vector2.ZERO
+	mg_held = false
+	gunner_seated = false
+	_latched_drive_cmd = Vector2.ZERO
+	cockpit["controls"]["tiller_l"].value = 0.0
+	cockpit["controls"]["tiller_r"].value = 0.0
+	tiller_l_v = 0.0
+	tiller_r_v = 0.0
+
 func _fire_mg() -> void:
 	var dir := -coax.global_transform.basis.z
 	dir = dir.rotated(Vector3.UP, Game.rng.randf_range(-0.008, 0.008))

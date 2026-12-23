@@ -1309,6 +1309,7 @@ func exit_vehicle() -> void:
 		return
 	var v := current_vehicle
 	print("[vehicle] exiting ", v.name)
+	_release_controls(v)
 	var side: float = 2.6 if v is PlayerTank else (1.8 if v is PlayerJeep else 2.3)
 	var dismount_pos: Vector3 = v.global_position - v.global_transform.basis.x.normalized() * side
 	dismount_pos.y = terrain.height(dismount_pos.x, dismount_pos.z) + 0.1
@@ -1322,6 +1323,11 @@ func exit_vehicle() -> void:
 	Sfx.play_at("thud", dismount_pos, 0.0, 0.9)
 	rig.hand_l.pulse(0.35, 0.12)
 	rig.hand_r.pulse(0.35, 0.12)
+
+# Nothing the player was holding may stay latched on the vehicle they just left.
+func _release_controls(v: Node3D) -> void:
+	if v.has_method("release_controls"):
+		v.call("release_controls")
 
 # Plane/biplane-only mid-mission exit. Alex, live headset: "if I exit from a
 # plane I should get a cockpit ejection then a parachute. Biplane I should
@@ -1362,6 +1368,7 @@ func exit_vehicle_airborne(v: Node3D, ejected: bool) -> void:
 	world.add_child(chute)
 	chute.launch(v.global_transform, v.velocity, ejected)
 	current_vehicle = chute
+	_release_controls(v)
 	rig.call("attach_to_vehicle", chute)  # also wires _rumble_cb, same as every other vehicle
 	chute.set("_rig", rig)
 	Sfx.play_at("switch", v.global_position, -2.0, 0.85)
