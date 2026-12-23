@@ -66,6 +66,8 @@ var _awaiting_session := false             # online guest: in the room, level no
 var _await_t := 0.0
 var _peer_kind := ""                       # snapshot kind seen while waiting (older host)
 var _open_t := 0.0                         # countdown for the socket to open
+var _host_for_join := false                # hosting only because JOIN found nobody
+var _claimed := false                      # already asked a lone room occupant to yield
 var _reconnect_at := 0.0                   # seconds until next reconnect try
 var _reconnect_left := 0                   # attempts remaining
 var _attempt := 0                          # failures so far, for the backoff
@@ -226,6 +228,8 @@ func leave() -> void:
 	_close_relay()
 	_awaiting_session = false
 	_peer_kind = ""
+	_host_for_join = false
+	_claimed = false
 	_join_cfg = {}
 	_connect_t = 0.0
 	_transport = Transport.NONE
@@ -398,7 +402,18 @@ func _standby_recv(env: Dictionary) -> void:
 				# into their guest (that threw the player out of their level).
 				print("[net] online room already hosted; staying on Wi-Fi")
 				relay_status.emit("online room is taken — same-Wi-Fi friends can still join")
+				# Someone alone in there may only have pressed JOIN and be
+				# waiting for us: ask once, and look again shortly if they move.
+				if not _claimed and env.get("roster", []).size() == 1:
+					_claimed = true
+					_standby_t = 3.0
+					_relay_send({"type": "host_claim", "echo": false})
 				_close_relay()
+		"host_claim":
+			# They chose HOST; we only wanted to JOIN, so go and join them.
+			if _host_for_join and not has_player():
+				print("[net] another player is hosting; joining them")
+				search()
 		"full":
 			_close_relay()
 		"hello":
@@ -701,6 +716,7 @@ func _on_room_full() -> void:
 # next player can reach us either way.
 func _become_host() -> void:
 	hosting = true
+	_host_for_join = true
 	_relay_want_open = false
 	_reconnect_left = 0
 	if Game.mode != Game.Mode.VERSUS:
