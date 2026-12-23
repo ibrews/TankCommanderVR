@@ -930,7 +930,9 @@ func setup_coop(t: PlayerTank) -> void:
 		_battery_synced = false
 		if t.projectiles:
 			t.projectiles.damage_enabled = false
-	driver_is_host = true
+	# a guest rebuilding its own copy (vehicle, time of day) keeps its seat
+	if hosting:
+		driver_is_host = true
 	_apply_seat_roles()
 	# co-op wave-survival framing: host arms a round clock both sides display
 	# (coop stays wave-based; the timer is just an optional shared countdown)
@@ -1537,6 +1539,7 @@ func _apply_session_change(mode: int, level_id: String, diff: int, mutator: Stri
 	# then left the session
 	Game.set_paused(false)
 	Game.clear_match()
+	driver_is_host = true      # a new mission starts in the default seats
 	Game.endless = false
 	Game.mode = mode
 	Game.level_id = level_id

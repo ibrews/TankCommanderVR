@@ -850,6 +850,16 @@ async def coop_power(ctx, guest_lan):
     await g.wait(lambda s: s["i_drive"], 5, "guest drives again")
     await asyncio.sleep(1.5)
     ctx.expect((await h.state())["battery"] and (await g.state())["battery"], "seat swap cut the power")
+    # the guest rebuilding its own copy (time of day) must not take the seat back
+    builds = (await g.state())["world_builds"]
+    await g.pause()
+    await g.press("timecycle", "start")
+    await g.wait(lambda s: s["world_builds"] == builds + 1 and s["battery"], 10, "guest rebuilds, power mirrored")
+    await asyncio.sleep(1.0)
+    hs, gs = await h.state(), await g.state()
+    ctx.expect(gs["i_drive"] and not hs["i_drive"],
+               "seats disagree after a guest rebuild: host drives=%s guest drives=%s" % (hs["i_drive"], gs["i_drive"]))
+    ctx.expect(hs["battery"], "guest rebuild cut the host's power")
     # coaching off: the hint only appears once the gunner tries to aim
     await h.ev("NetManager.request_seat_swap()")
     await g.wait(lambda s: not s["i_drive"], 5, "guest gunner once more")
