@@ -1311,7 +1311,8 @@ func exit_vehicle() -> void:
 	print("[vehicle] exiting ", v.name)
 	_release_controls(v)
 	var side: float = 2.6 if v is PlayerTank else (1.8 if v is PlayerJeep else 2.3)
-	var dismount_pos: Vector3 = v.global_position - v.global_transform.basis.x.normalized() * side
+	var dismount_pos: Vector3 = terrain.clamp_to_arena(
+		v.global_position - v.global_transform.basis.x.normalized() * side)
 	dismount_pos.y = terrain.height(dismount_pos.x, dismount_pos.z) + 0.1
 	var dismount := Transform3D(v.global_transform.basis.orthonormalized(), dismount_pos)
 	if rig.on_foot_body == null or not is_instance_valid(rig.on_foot_body):
@@ -1387,7 +1388,10 @@ func exit_vehicle_airborne(v: Node3D, ejected: bool) -> void:
 func _land_parachute(chute: PlayerParachute) -> void:
 	if not (rig is XRRig) or Game.player_mode != Game.PlayerMode.SEATED or current_vehicle != chute:
 		return
-	var dismount := Transform3D(chute.global_transform.basis.orthonormalized(), chute.global_position)
+	var landed := terrain.clamp_to_arena(chute.global_position)
+	if landed != chute.global_position:
+		landed.y = terrain.height(landed.x, landed.z) + 0.1
+	var dismount := Transform3D(chute.global_transform.basis.orthonormalized(), landed)
 	if rig.on_foot_body == null or not is_instance_valid(rig.on_foot_body):
 		rig.call("set_on_foot_body", OnFootBody.new(terrain, projectiles, fx))
 	rig.call("enter_on_foot", world, dismount)
