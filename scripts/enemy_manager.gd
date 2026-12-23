@@ -33,6 +33,8 @@ func _ready() -> void:
 
 func _on_restart() -> void:
 	for n in get_tree().get_nodes_in_group("enemies") + get_tree().get_nodes_in_group("planes"):
+		if n is Npc.GiantBaby:
+			continue   # the level's boss, not part of a wave: it resets itself
 		n.queue_free()
 	for c in get_children():
 		c.queue_free()

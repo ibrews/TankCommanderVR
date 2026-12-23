@@ -854,6 +854,7 @@ func _scripted() -> void:
 	await _s_arena()
 	await _s_preview()
 	await _s_ambience()
+	await _s_boss()
 
 # Standing still right after spawn must not hurt, on any level, in any vehicle.
 func _s_spawns() -> void:
@@ -1090,6 +1091,27 @@ func _s_preview() -> void:
 			if not c.is_queued_for_deletion() and (c as Node3D).position.length() > 0.6:
 				_violate("preview", "%s preview drifted %.1fm off the turntable" % [
 					MainMenu.VEHICLES[main_inst.menu.sel_vehicle][0], (c as Node3D).position.length()])
+	await _to_menu()
+
+# reset must not delete the Baby Room boss, dead or alive
+func _s_boss() -> void:
+	_ctx = "scripted boss reset"
+	await _start("tank", "babyroom")
+	for killed in [false, true]:
+		var babies := main_inst.world.get_children().filter(func(n: Node) -> bool: return n is Npc.GiantBaby)
+		if babies.size() != 1:
+			_violate("boss", "%d giant babies in the baby room" % babies.size())
+			break
+		if killed:
+			babies[0].take_damage(999999.0, babies[0].global_position)
+			await _secs(2.0)
+		Game.hp = Game.MAX_HP
+		await _tap("left_hand", "primary_click")
+		await _secs(0.5)
+		var after := main_inst.world.get_children().filter(func(n: Node) -> bool:
+			return n is Npc.GiantBaby and not n.is_queued_for_deletion())
+		if after.size() != 1 or not after[0].is_in_group("enemies") or after[0].hp < Tune.v("baby_hp"):
+			_violate("boss", "reset lost the giant baby (killed first: %s)" % killed)
 	await _to_menu()
 
 # weather and hit flashes must hand the shared Environment back as they found it

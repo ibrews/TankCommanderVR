@@ -224,13 +224,15 @@ class GiantBaby:
 	var _phase := 0.0
 	var _dead := false
 	var _contact_cd := 0.0
+	var _topple: Tween = null
+	const START := Vector3(60, 0, -60)
 
 	static func spawn(parent: Node3D, t: Terrain, pl: Node3D) -> GiantBaby:
 		var b := GiantBaby.new()
 		b.terrain = t
 		b.player = pl
 		parent.add_child(b)
-		b.global_position = Vector3(60, 0, -60)
+		b.global_position = START
 		return b
 
 	func _init() -> void:
@@ -278,6 +280,21 @@ class GiantBaby:
 		shape.position = Vector3(0, 24.0, 0)
 		add_child(shape)
 		_pick_wander()
+		Game.game_restarted.connect(_on_restart)
+
+	# A new run gets the boss back, standing and at full health.
+	func _on_restart() -> void:
+		if _topple:
+			_topple.kill()
+			_topple = null
+		hp = Tune.v("baby_hp")
+		if _dead:
+			_dead = false
+			add_to_group("enemies")
+			collision_layer = 4
+		rotation = Vector3.ZERO
+		global_position = START
+		_contact_cd = 0.0
 
 	func _pick_wander() -> void:
 		_wander = Vector2(Game.rng.randf_range(-70, 70), Game.rng.randf_range(-70, 70))
@@ -375,9 +392,9 @@ class GiantBaby:
 		# topple and go still — same "one big fall" beat as the tank's
 		# turret pop, scaled to a giant: tips onto its back over ~1s, then
 		# a ground-shake thud when it lands
-		var tw := create_tween()
-		tw.tween_property(self, "rotation:x", -PI / 2.0, 1.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-		tw.tween_callback(func():
+		_topple = create_tween()
+		_topple.tween_property(self, "rotation:x", -PI / 2.0, 1.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		_topple.tween_callback(func():
 			var lf: FxPool = get_tree().get_first_node_in_group("fx")
 			if lf:
 				lf.shockwave(global_position, 4.0)
