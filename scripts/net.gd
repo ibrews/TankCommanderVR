@@ -93,6 +93,8 @@ var driver_input := Vector2.ZERO     # host: last drive stick from a client-driv
 # co-op seat assignment: which peer id currently drives (the other gunners).
 # Starts as the host (peer 1); flipped by the seat-swap hotkey via s_swap_seats.
 var driver_is_host := true
+var _host_battery := false           # guest: the host tank's battery switch
+var _battery_synced := false         # guest: the value both sides last agreed on
 
 var _round_bcast_t := 0.0            # host: throttle s_round to ~4 Hz
 
@@ -545,6 +547,8 @@ func _process(delta: float) -> void:
 			print("[net] no LAN host; falling back to relay room '%s'" % RELAY_ROOM)
 			_start_relay()
 	_match_tick(delta)
+	if client and Game.mode == Game.Mode.COOP and Game.state == Game.GState.PLAYING and has_player():
+		_send_battery()
 	# relay pump: reconnect countdown + poll + snapshots handled below
 	if _transport == Transport.RELAY:
 		_relay_process(delta)
@@ -806,7 +810,7 @@ func _coop_snap_dict() -> Dictionary:
 		"hp": Game.hp, "ammo": co_tank.ammo, "rk": co_tank.rockets_left, "ld": co_tank.loaded,
 		"eng": co_tank.engine_on, "wave": Game.wave, "score": Game.score, "en": enemies,
 		"head": _t3(_my_head_rel()), "hl": _t3(_my_hand_rel(true)), "hr": _t3(_my_hand_rel(false)),
-		"mf": _my_move_flags(),
+		"mf": _my_move_flags(), "bat": co_tank.battery_on,
 	}
 
 func _versus_state_dict() -> Dictionary:
@@ -826,7 +830,8 @@ func _relay_apply_state(s: Dictionary) -> void:
 			for e in s.get("en", []):
 				enemies.append([int(e[0]), int(e[1]), _un_t3(e[2]), float(e[3])])
 			s_coop_snap(_un_t3(s["t"]), s["ty"], s["ge"], s["hp"], int(s["ammo"]),
-				int(s["rk"]), s["ld"], s["eng"], int(s["wave"]), int(s["score"]), enemies)
+				int(s["rk"]), s["ld"], s["eng"], int(s["wave"]), int(s["score"]), enemies,
+				bool(s.get("bat", true)))
 			s_driver_head(_un_t3(s["head"]), _un_t3(s["hl"]), _un_t3(s["hr"]), int(s["mf"]))
 		"gunner":
 			c_gunner(_un_v2(s["in"]), _un_t3(s["head"]), _un_t3(s["hl"]), _un_t3(s["hr"]),
@@ -920,6 +925,8 @@ func setup_coop(t: PlayerTank) -> void:
 	tank = t
 	if client:
 		t.puppet = true
+		_host_battery = false      # a fresh mirror tank starts switched off
+		_battery_synced = false
 		if t.projectiles:
 			t.projectiles.damage_enabled = false
 	driver_is_host = true
@@ -947,6 +954,29 @@ func _apply_seat_roles() -> void:
 	if c.has("grip"):
 		c["grip"].enabled = not i_drive
 
+# The turret only moves with the host tank's battery on.
+func turret_powered() -> bool:
+	var co_tank := _coop_tank()
+	if co_tank == null or (client and not _snap_seen):
+		return true
+	return co_tank.battery_on if hosting else _host_battery
+
+# Guest: mirror the host's battery switch; while I hold the driver seat, my own
+# flips go to the host (my switch only moved my copy of the tank).
+func _mirror_battery(co_tank: PlayerTank, on: bool) -> void:
+	var host_flipped := on != _host_battery
+	_host_battery = on
+	if host_flipped or not i_am_driver():
+		_battery_synced = on
+		if co_tank.battery_on != on:
+			co_tank.cockpit["controls"]["battery"].flip()
+
+func _send_battery() -> void:
+	var co_tank := _coop_tank()
+	if co_tank and i_am_driver() and co_tank.battery_on != _battery_synced:
+		_battery_synced = co_tank.battery_on
+		send_client_event("battery_on" if _battery_synced else "battery_off")
+
 func make_replica_pool(t: Terrain) -> ReplicaPool:
 	replicas = ReplicaPool.new()
 	terrain = t
@@ -959,7 +989,8 @@ func _send_coop_snap() -> void:
 	if head != Transform3D():
 		s_driver_head.rpc(head, _my_hand_rel(true), _my_hand_rel(false), _my_move_flags())
 	s_coop_snap.rpc(co_tank.global_transform, co_tank.turret.rotation.y, co_tank.gun_elev,
-		Game.hp, co_tank.ammo, co_tank.rockets_left, co_tank.loaded, co_tank.engine_on, Game.wave, Game.score, _enemy_list())
+		Game.hp, co_tank.ammo, co_tank.rockets_left, co_tank.loaded, co_tank.engine_on, Game.wave, Game.score, _enemy_list(),
+		co_tank.battery_on)
 
 # [type, id, transform, turret yaw] per live AI unit. Only units the replica
 # pool can draw: the NPCs share the "enemies" group and used to reach the guest
@@ -1030,13 +1061,18 @@ func c_event(kind: String) -> void:
 		"restart":
 			if not Game.alive:
 				Game.restart()
+		"battery_on", "battery_off":
+			# only the seated driver's switch counts
+			if not driver_is_host and co_tank.battery_on != (kind == "battery_on"):
+				co_tank.cockpit["controls"]["battery"].flip()
 
 var _snap_seen := false
 var _applying_snapshot := false   # a restart the host told us about, not ours
 
 @rpc("authority", "unreliable_ordered")
 func s_coop_snap(tank_t: Transform3D, turret_y: float, gun_e: float, hp: float,
-		ammo: int, rkts: int, loaded: bool, engine: bool, wave: int, score: int, enemies: Array) -> void:
+		ammo: int, rkts: int, loaded: bool, engine: bool, wave: int, score: int, enemies: Array,
+		battery := true) -> void:
 	if not _snap_seen:
 		_snap_seen = true
 		print("[net] first coop snapshot applied (%d enemies)" % enemies.size())
@@ -1044,6 +1080,7 @@ func s_coop_snap(tank_t: Transform3D, turret_y: float, gun_e: float, hp: float,
 	if co_tank == null:
 		return
 	co_tank.net_apply(tank_t, turret_y, gun_e, ammo, rkts, loaded, engine)
+	_mirror_battery(co_tank, battery)
 	Game.hp = hp
 	Game.hp_changed.emit(hp)
 	if wave != Game.wave:

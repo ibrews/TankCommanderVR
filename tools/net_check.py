@@ -324,9 +324,12 @@ async def coop_play(ctx, h, g):
     await g.wait(lambda s: s["crew_avatar"], 8, "guest shows the host's crew avatar")
 
     # the driver powers the tank (the turret is dead without the battery)
+    await g.wait(lambda s: "BATTERY" in s["hint"], 5, "gunner is told to ask for power")
+    ctx.expect((await h.state())["hint"] == "", "the driver got the gunner's power hint")
     await h.ev("tank.quick_start()")
     await h.wait(lambda s: s["engine"], 8, "engine start")
     await g.wait(lambda s: s["engine"], 5, "guest mirrors engine")
+    await g.wait(lambda s: s["battery"] and s["hint"] == "", 5, "hint clears once there is power")
 
     # gunner aim, client -> host, mirrored back
     start = (await h.state())["turret"]
@@ -813,6 +816,54 @@ async def relay_full(ctx):
     ctx.expect((await h.state())["has_player"] and (await g.state())["client"], "existing game disturbed")
 
 
+async def coop_power(ctx, guest_lan):
+    """Whoever holds the gunner seat is told when the turret has no power, and
+    a driver on either headset can switch it on."""
+    h, g = await pair(ctx, "coop", guest_lan=guest_lan)
+    await g.wait(lambda s: "BATTERY" in s["hint"], 5, "gunner hint")
+    # seats swapped before anyone powered up: now the host is the gunner
+    await g.ev("NetManager.request_seat_swap()")
+    await g.wait(lambda s: s["i_drive"], 5, "guest drives")
+    await h.wait(lambda s: "BATTERY" in s["hint"], 5, "host-as-gunner gets the hint")
+    await g.wait(lambda s: s["hint"] == "", 5, "the driver has no gunner hint")
+    await g.ev('tank.cockpit["controls"]["battery"].flip()')
+    await h.wait(lambda s: s["battery"] and s["hint"] == "", 5, "guest driver's battery switch powers the tank")
+    t = (await h.state())["turret"]
+    await h.ev("tank.set_stick_turret(Vector2(1, 0))")
+    await h.wait(lambda s: abs(s["turret"] - t) > 0.2, 8, "host gunner can turn the turret")
+    await h.ev("tank.set_stick_turret(Vector2(0, 0))")
+    await g.ev('tank.cockpit["controls"]["battery"].flip()')
+    await h.wait(lambda s: not s["battery"] and "BATTERY" in s["hint"], 5, "and switches it off again")
+    # back to host-drives: the guest mirrors the host's switch
+    await h.ev("NetManager.request_seat_swap()")
+    await g.wait(lambda s: not s["i_drive"] and "BATTERY" in s["hint"], 5, "guest gunner again")
+    await h.ev('tank.cockpit["controls"]["battery"].flip()')
+    await g.wait(lambda s: s["battery"] and s["hint"] == "", 5, "guest sees the power come on")
+    # a powered tank stays powered when the guest takes the driver seat
+    await g.ev("NetManager.request_seat_swap()")
+    await g.wait(lambda s: s["i_drive"], 5, "guest drives again")
+    await asyncio.sleep(1.5)
+    ctx.expect((await h.state())["battery"] and (await g.state())["battery"], "seat swap cut the power")
+    # coaching off: the hint only appears once the gunner tries to aim
+    await h.ev("NetManager.request_seat_swap()")
+    await g.wait(lambda s: not s["i_drive"], 5, "guest gunner once more")
+    await g.ev('Game.set("help_on", false)')
+    await h.ev('tank.cockpit["controls"]["battery"].flip()')
+    await g.wait(lambda s: not s["battery"], 5, "power off")
+    await asyncio.sleep(0.5)
+    ctx.expect((await g.state())["hint"] == "", "veteran mode shows the hint unasked")
+    await g.ev("tank.set_stick_turret(Vector2(1, 0))")
+    await g.wait(lambda s: "BATTERY" in s["hint"], 5, "veteran mode explains a dead turret")
+
+
+async def lan_coop_power(ctx):
+    await coop_power(ctx, True)
+
+
+async def relay_coop_power(ctx):
+    await coop_power(ctx, False)
+
+
 async def guest_kills_host(ctx, h, g, total):
     await h.wait(lambda s: s["alive"], 10, "host alive before death %d" % total)
     await g.ev("NetManager.remote_vehicle.take_damage(500.0, Vector3(0, 0, 0))")
@@ -942,6 +993,7 @@ SCENARIOS = {
     "relay_socket_drop": relay_socket_drop, "relay_outage": relay_outage,
     "relay_occupied": relay_occupied, "relay_full": relay_full,
     "relay_hostless_room": relay_hostless_room,
+    "lan_coop_power": lan_coop_power, "relay_coop_power": relay_coop_power,
     "lan_match": lan_match, "relay_match": relay_match, "team_match": team_match,
 }
 

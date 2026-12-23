@@ -124,7 +124,8 @@ func _state() -> Dictionary:
 		"match_over": Game.match_over, "break_left": Game.match_break_left,
 		"winner": Game.match_summary.get("winner", ""),
 		"red": Game.team_score[Game.Team.RED], "blue": Game.team_score[Game.Team.BLUE],
-		"notice": _main.hud.notice_text(), "board": _main.hud.board_text(),
+		"notice": _main.hud.notice_text(), "hint": _main.hud.hint_text(), "board": _main.hud.board_text(),
+		"battery": false,
 		"vehicle": "",
 	}
 	if board and board.get("_status") != null and is_instance_valid(board._status):
@@ -140,6 +141,7 @@ func _state() -> Dictionary:
 			s["loaded"] = t.loaded
 			s["puppet"] = t.puppet
 			s["engine"] = t.engine_on
+			s["battery"] = t.battery_on
 	if _live(NetManager.remote_vehicle):
 		var p: Vector3 = NetManager.remote_vehicle.global_position
 		s["remote_pos"] = [p.x, p.y, p.z]

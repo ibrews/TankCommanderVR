@@ -58,7 +58,8 @@ trees, and castle walls. Pick up one of the newer weapons (a burst SMG, a
 mini-howitzer, a close-range spread gun) alongside the pistol and cabbage
 grenade. **Co-op** over LAN or an online relay fallback: one headset drives
 + machine-guns, the other runs the turret (seat-swap hotkey to trade), with
-a shared round clock and score — both players render as full Rec-Room-style
+a shared round clock and score (the gunner is told to ask for power while the
+turret's battery is off) — both players render as full Rec-Room-style
 procedural avatars (hip/head/hand IK, no imported skeletal assets) to each
 other, on-foot or seated, with player names and team colors. **Versus**:
 tank, jeep, boat, or plane duel, first to five (or most kills when the

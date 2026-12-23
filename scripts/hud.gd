@@ -1,17 +1,20 @@
 # In-headset overlays for multiplayer, owned by main.gd:
 #   notice      - a short line low in the view (connection news), then gone
+#   power hint  - co-op gunner: the turret is dead until the driver gives power
 #   match board - versus result and countdown, placed in the world ahead of the
 #                 seat and carried with the vehicle (not locked to the head)
 extends Node
 
 const NOTICE_TIME := 4.0
 const FADE := 0.6
+const POWER_HINT := "NO TURRET POWER\nAsk your driver to flip the BATTERY switch"
 const BOARD_DIST := 1.1
 const BOARD_SIZE := Vector2(0.9, 0.5)
 
 var _main: Node3D
 var _notice: Label3D
 var _notice_t := 0.0
+var _hint: Label3D
 var _board: Node3D
 var _board_offset := Transform3D()     # board relative to the vehicle carrying it
 var _board_vehicle: Node3D
@@ -41,6 +44,9 @@ func notify(text: String, seconds := NOTICE_TIME) -> void:
 func notice_text() -> String:
 	return _notice.text if is_instance_valid(_notice) and _notice.visible else ""
 
+func hint_text() -> String:
+	return _hint.text if is_instance_valid(_hint) and _hint.visible else ""
+
 func board_text() -> String:
 	if not is_instance_valid(_board) or not _board.visible:
 		return ""
@@ -53,6 +59,7 @@ func _process(delta: float) -> void:
 		_notice.modulate.a = a
 		_notice.outline_modulate.a = a
 		_notice.visible = _notice_t > 0.0
+	_update_power_hint()
 	_update_board()
 
 func _camera() -> Node3D:
@@ -77,6 +84,31 @@ func _label(font: int, pixel: float, col: Color, priority: int) -> Label3D:
 	l.render_priority = priority
 	l.outline_render_priority = priority - 1
 	return l
+
+# ---------------------------------------------------------------- co-op power
+func _wants_power_hint() -> bool:
+	if Game.state != Game.GState.PLAYING or Game.paused or not Game.alive:
+		return false
+	if Game.mode != Game.Mode.COOP or not NetManager.has_player() or not NetManager.i_am_gunner():
+		return false
+	if NetManager.turret_powered():
+		return false
+	if Game.help_on:
+		return true
+	# coaching off: still say why, once the gunner actually tries to aim
+	var t: Node3D = _main.current_vehicle
+	return is_instance_valid(t) and t is PlayerTank and t.effective_turret_input().length() > 0.2
+
+func _update_power_hint() -> void:
+	var want := _wants_power_hint()
+	if want and not is_instance_valid(_hint):
+		var cam := _camera()
+		if cam == null:
+			return
+		_hint = _head_label(cam, Vector3(0, -0.13, -0.75), Color(1.0, 0.75, 0.25))
+		_hint.text = POWER_HINT
+	if is_instance_valid(_hint):
+		_hint.visible = want
 
 # ---------------------------------------------------------------- match board
 func _update_board() -> void:
