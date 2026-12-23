@@ -58,13 +58,16 @@ trees, and castle walls. Pick up one of the newer weapons (a burst SMG, a
 mini-howitzer, a close-range spread gun) alongside the pistol and cabbage
 grenade. **Co-op** over LAN or an online relay fallback: one headset drives
 + machine-guns, the other runs the turret (seat-swap hotkey to trade), with
-a shared round clock and score — both players render as full Rec-Room-style
+a shared round clock and score (the gunner is told to ask for power while the
+turret's battery is off) — both players render as full Rec-Room-style
 procedural avatars (hip/head/hand IK, no imported skeletal assets) to each
 other, on-foot or seated, with player names and team colors. **Versus**:
-tank, jeep, boat, or plane duel, first to five, with a live round timer/
-scoreboard and host god-mode (change map/mode/difficulty, spawn bots on the
+tank, jeep, boat, or plane duel, first to five (or most kills when the
+five-minute clock ends), then a result board in the cockpit and a new match
+after a short countdown, with a live round timer/scoreboard and host god-mode (change map/mode/difficulty, spawn bots on the
 fly). No LAN host nearby? The game falls back to an online relay room
-automatically. New players get voice coaching and cockpit hints — veterans
+automatically, and connection news (room taken, reconnecting, host left) shows
+briefly in the headset. New players get voice coaching and cockpit hints — veterans
 can switch **HELP: OFF** in the menu and the tank computer stops repeating
 itself.
 

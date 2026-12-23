@@ -43,7 +43,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--godot", default=os.environ.get("GODOT", "godot"))
     ap.add_argument("--out", required=True, help="Directory for logs and isolated user data")
-    ap.add_argument("--only", help="Comma-separated check names: " + ",".join([*CHECKS, "net"]))
+    ap.add_argument("--only", help="Comma-separated check names: " + ",".join([*CHECKS, "net", "worker"]))
     args = ap.parse_args()
 
     project = Path(__file__).resolve().parent.parent
@@ -51,7 +51,7 @@ def main():
     if os.name == "nt" and out.drive.lower() == "c:":
         ap.error("--out must be on a data volume, not C:")
     out.mkdir(parents=True, exist_ok=True)
-    every = list(CHECKS) + ["net"]
+    every = list(CHECKS) + ["net", "worker"]
     names = args.only.split(",") if args.only else every
     unknown = [n for n in names if n not in every]
     if unknown:
@@ -67,6 +67,20 @@ def main():
                                   stdout=(out / "net.log").open("w", encoding="utf-8"),
                                   stderr=subprocess.STDOUT).returncode
             print(f"{'PASS' if code == 0 else 'FAIL'}  net: exit={code} ({time.time() - start:.0f}s)  {out / 'net.log'}")
+            if code:
+                failed.append(name)
+            continue
+        if name == "worker":
+            # the relay's room logic (multiplayer/worker.js), run locally in Node
+            node = shutil.which("node")
+            if not node:
+                print("SKIP  worker: node not found")
+                continue
+            log = out / "worker.log"
+            with log.open("w", encoding="utf-8") as fh:
+                code = subprocess.run([node, str(project / "tools/worker_test.mjs")], stdout=fh,
+                                      stderr=subprocess.STDOUT, timeout=60).returncode
+            print(f"{'PASS' if code == 0 else 'FAIL'}  worker: exit={code}  {log}")
             if code:
                 failed.append(name)
             continue

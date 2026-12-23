@@ -13,6 +13,9 @@ signal kills_changed  # versus scoreboard
 signal round_state_changed  # round timer/team-mode HUD refresh
 signal round_ended(summary: Dictionary)  # end-of-round tally screen
 
+const WIN_KILLS := 5       # versus: first to this many kills (or team points)
+const MATCH_BREAK := 8.0   # seconds the result stays up before the next match
+
 const MAX_HP := 100.0
 
 enum Mode { SOLO, COOP, VERSUS, PLANE }
@@ -171,6 +174,11 @@ var round_active := false
 var team_mode := false        # false = free-for-all, true = 2-team split
 var my_team: int = Team.NONE
 var team_score := {Team.RED: 0, Team.BLUE: 0}
+# Versus only: a match has been decided and the next one has not started. The
+# host decides both edges; a guest mirrors them (see net.gd).
+var match_over := false
+var match_summary := {}       # round_tally() of the decided match, this peer's view
+var match_break_left := 0.0
 var display_name := ""        # self-reported, sent at connect (see net.gd)
 var peer_name := ""           # the other player's reported name
 var peer_vehicle := ""        # the other player's reported vehicle (versus mode; see net.gd v_hello)
@@ -200,7 +208,19 @@ func start_round(length: float) -> void:
 	my_kills = 0
 	their_kills = 0
 	team_score = {Team.RED: 0, Team.BLUE: 0}
+	clear_match()
 	round_state_changed.emit()
+
+func clear_match() -> void:
+	match_over = false
+	match_summary = {}
+	match_break_left = 0.0
+
+# Has either side reached the kill (or team point) target?
+func match_won() -> bool:
+	if team_mode:
+		return maxi(int(team_score.get(Team.RED, 0)), int(team_score.get(Team.BLUE, 0))) >= WIN_KILLS
+	return maxi(my_kills, their_kills) >= WIN_KILLS
 
 func add_team_score(team: int, points: int) -> void:
 	if team == Team.NONE:
@@ -270,7 +290,8 @@ func _process(delta: float) -> void:
 		NetManager.tick_round(delta)
 
 func damage_player(amount: float) -> void:
-	if not alive or state != GState.PLAYING:
+	# nothing hurts between matches: the result is in and everyone respawns
+	if not alive or state != GState.PLAYING or match_over:
 		return
 	hp -= amount * diff(0.6, 1.0, 1.35)
 	time_since_damage = 0.0

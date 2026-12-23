@@ -33,11 +33,16 @@ var _pause_lobby: MainMenu = null
 # it belongs to a mission that is already over.
 var _mission_serial := 0
 var _mission_time := 0        # time of day the running mission was built with
+const Hud := preload("res://scripts/hud.gd")
+var hud: Hud
 
 func _ready() -> void:
 	add_to_group("main")
 	_setup_environment()
 	_setup_rig()
+	hud = Hud.new(self)
+	add_child(hud)
+	NetManager.relay_status.connect(_on_net_status)
 	var args := OS.get_cmdline_user_args()
 	# Test/automation hooks below all assume to_menu()/start_game() has
 	# already run synchronously by the end of _ready() (menu exists at frame
@@ -940,7 +945,6 @@ func _join() -> void:
 	# Nth JOIN built the level N times and wrote to boards already freed.
 	if not NetManager.join_found.is_connected(_on_join_found):
 		NetManager.join_found.connect(_on_join_found)
-		NetManager.relay_status.connect(_on_net_status)
 	NetManager.search()
 	_on_net_status("Searching for a host on this Wi-Fi...")
 
@@ -955,6 +959,8 @@ func _on_join_found(cfg: Dictionary) -> void:
 func _on_net_status(txt: String) -> void:
 	if menu and is_instance_valid(menu):
 		menu.set_status(txt)
+	elif Game.state == Game.GState.PLAYING:
+		hud.notify(txt)     # no board in front of the player mid-mission
 
 # endless mode: after a few cleared waves, pack up and fight somewhere new.
 # Score/hp/wave ride along via Game.travel_carry (consumed in Game.restart).

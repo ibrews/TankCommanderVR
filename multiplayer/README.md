@@ -52,6 +52,9 @@ Client → server:
   mutator); a guest loads nothing until it has that.
 - A host that finds someone waiting alone in the room sends `host_claim`. A
   player who only pressed JOIN then leaves and joins that host instead.
+- Whoever arrives in a room with no host is its host. A guest socket still
+  sitting there is sent `host_left` and closed with code 4002. **Changing
+  `worker.js` needs `npx wrangler deploy` to reach players.**
 - Close code 4001 means the room is full. Godot drops unread packets on close,
   so the `full` message itself usually never arrives.
 
@@ -62,6 +65,7 @@ worker (nothing reaches the live relay or log store):
 
 ```bash
 python tools/net_check.py --godot <godot_console.exe> --out <data-volume dir> --jobs 3
+node tools/worker_test.mjs    # the worker's own room logic, no Cloudflare needed
 ```
 
 ## Logs
