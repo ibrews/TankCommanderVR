@@ -35,6 +35,7 @@ const LAN_SEARCH_TIMEOUT := 4.0            # give the LAN beacon this long, then
 const LAN_CONNECT_TIMEOUT := 8.0           # beacon heard but ENet never connects
 const SESSION_WAIT := 8.0                  # online guest: the host must say what to load
 const STANDBY_RETRY := 15.0                # host: how often to try the online room again
+const CLOSE_ROOM_FULL := 4001              # worker.js's close code for a third player
 const RECONNECT_MAX := 6                   # attempts before giving up
 const RECONNECT_CAP := 15.0                # backoff ceiling (s)
 
@@ -357,7 +358,7 @@ func _standby_process(delta: float) -> void:
 	_relay.poll()
 	_relay_pump()
 	if _relay and _relay.get_ready_state() == WebSocketPeer.STATE_CLOSED:
-		_close_relay()
+		_close_relay()     # includes 'room full': two others are playing there
 
 func _standby_recv(env: Dictionary) -> void:
 	match env.get("type", ""):
@@ -533,14 +534,16 @@ func _relay_process(delta: float) -> void:
 			_session_wait_over()
 			return
 	_relay.poll()
-	# read before looking at the state: the worker sends 'full' and closes in
-	# one go, and reading only while OPEN lost it (the third player retried
-	# forever with no explanation)
 	_relay_pump()
 	if _relay == null:
 		return
 	var st := _relay.get_ready_state()
 	if st == WebSocketPeer.STATE_CLOSED:
+		# The worker sends 'full' and closes in one go, and Godot drops unread
+		# packets on close, so the close code is what actually reaches us.
+		if _relay.get_close_code() == CLOSE_ROOM_FULL:
+			_on_room_full()
+			return
 		if hosting:
 			# Our own link dropped; the worker tells the guest 'host_left'. Keep
 			# playing, listen on Wi-Fi again and go back to the online room.
@@ -627,12 +630,7 @@ func _relay_recv(bytes: PackedByteArray) -> void:
 				_relay_want_open = false
 				_open_lan_host()
 		"full":
-			# Worker capped the room at 2 (see worker.js). A reconnecting guest
-			# may just be seeing its own dead socket; anyone else gives up.
-			if client and not _awaiting_session and _reconnect_left > 0:
-				_relay_schedule_reconnect()
-			else:
-				_end_session("online room is full — try again later")
+			_on_room_full()
 		"host_left":
 			# Sim authority is gone; no safe mid-session re-election (see the
 			# welcome guard above). End cleanly.
@@ -653,6 +651,14 @@ func _relay_recv(bytes: PackedByteArray) -> void:
 			_relay_apply_evt(env)
 		_:
 			pass
+
+# Worker capped the room at 2 (see worker.js). A reconnecting guest may just be
+# seeing its own dead socket, so it keeps trying; anyone else gives up.
+func _on_room_full() -> void:
+	if client and not _awaiting_session and _reconnect_left > 0:
+		_relay_schedule_reconnect()
+	else:
+		_end_session("online room is full — try again later")
 
 # JOIN found the online room empty: we host. Listen on Wi-Fi as well, so the
 # next player can reach us either way.
