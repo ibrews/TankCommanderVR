@@ -386,18 +386,15 @@ func _process(delta: float) -> void:
 	if _snap_t <= 0.0:
 		_snap_t = 1.0 / SNAP_HZ
 		if hosting and has_player():
-			if Game.mode == Game.Mode.COOP and tank:
+			if Game.mode == Game.Mode.COOP and _coop_tank():
 				_send_coop_snap()
 			elif Game.mode == Game.Mode.VERSUS and tank:
 				var aim: Vector2 = tank.get_aim_yaw_pitch()
 				s_versus_state.rpc(tank.global_transform, aim.x, aim.y,
 					_my_head_rel(), _my_hand_rel(true), _my_hand_rel(false), _my_move_flags())
 		elif client and tank:
-			if Game.mode == Game.Mode.COOP:
-				# co-op is invariantly tank-only (setup_coop() only ever accepts a
-				# PlayerTank) even though `tank` is now typed generically Node3D
-				# to also cover versus-mode's other vehicle types -- cast is safe.
-				var co_tank: PlayerTank = tank
+			if Game.mode == Game.Mode.COOP and _coop_tank():
+				var co_tank := _coop_tank()
 				# stream whichever station this client currently holds; the host
 				# routes it to the turret (gunner) or the tracks (driver)
 				if i_am_driver():
@@ -529,18 +526,17 @@ func _relay_recv(bytes: PackedByteArray) -> void:
 # high-frequency snapshot, shaped per role/mode, sent as {type:'state', s:{...}}
 func _relay_send_snapshot() -> void:
 	if hosting and has_player():
-		if Game.mode == Game.Mode.COOP and tank:
+		if Game.mode == Game.Mode.COOP and _coop_tank():
 			_relay_send({"type": "state", "s": _coop_snap_dict()})
 		elif Game.mode == Game.Mode.VERSUS and tank:
 			_relay_send({"type": "state", "s": _versus_state_dict()})
 	elif client and tank:
-		if Game.mode == Game.Mode.COOP:
-			# co-op is invariantly tank-only -- see the matching cast note in _process().
+		if Game.mode == Game.Mode.COOP and _coop_tank():
 			# Branch on the CURRENT seat exactly like the ENet path in _process()
 			# does -- this used to be hardcoded to the gunner shape, which left a
 			# relay client-driver with NO channel for its drive stick at all
 			# (post-swap the tank was simply undrivable; 2026-07-16 MP audit).
-			var co_tank: PlayerTank = tank
+			var co_tank := _coop_tank()
 			if i_am_driver():
 				_relay_send({"type": "state", "s": {
 					"k": "driver",
@@ -677,6 +673,14 @@ func _un_v3(a) -> Vector3: return Vector3(a[0], a[1], a[2]) if typeof(a) == TYPE
 # Driving/engine controls that belong to whoever holds the DRIVER seat.
 const _DRIVE_CONTROLS := ["tiller_l", "tiller_r", "gear", "battery", "starter", "lights", "fuel_pump", "horn"]
 
+# `tank` also holds versus vehicles (jeep/boat/plane), and between a session
+# change and the deferred rebuild Game.mode can already say COOP while the old
+# vehicle is still here -- so never cast it blind.
+func _coop_tank() -> PlayerTank:
+	if is_instance_valid(tank) and tank is PlayerTank:
+		return tank as PlayerTank
+	return null
+
 func setup_coop(t: PlayerTank) -> void:
 	tank = t
 	if client:
@@ -696,10 +700,9 @@ func setup_coop(t: PlayerTank) -> void:
 # of setup_coop() so the seat-swap hotkey (s_swap_seats) can re-apply it live.
 # "am I the driver?" = (I'm host) == (driver is host).
 func _apply_seat_roles() -> void:
-	if tank == null:
+	var co_tank := _coop_tank()
+	if co_tank == null:
 		return
-	# co-op is invariantly tank-only -- see the matching cast note in _process().
-	var co_tank: PlayerTank = tank
 	var c: Dictionary = co_tank.cockpit["controls"]
 	var i_drive := hosting == driver_is_host
 	# driver owns the tillers/engine; gunner owns the turret grip
@@ -763,9 +766,9 @@ func c_driver(drive: Vector2, head_rel := Transform3D(), hand_l_rel := Transform
 func c_event(kind: String) -> void:
 	# gunner actions applied on the host's authoritative tank (co-op only --
 	# see the matching cast note in _process())
-	if not hosting or tank == null:
+	var co_tank := _coop_tank()
+	if not hosting or co_tank == null:
 		return
-	var co_tank: PlayerTank = tank
 	match kind:
 		"fire":
 			co_tank.fire_cannon(false)
@@ -784,10 +787,9 @@ func s_coop_snap(tank_t: Transform3D, turret_y: float, gun_e: float, hp: float,
 	if not _snap_seen:
 		_snap_seen = true
 		print("[net] first coop snapshot applied (%d enemies)" % enemies.size())
-	if tank == null:
+	var co_tank := _coop_tank()
+	if co_tank == null:
 		return
-	# co-op is invariantly tank-only -- see the matching cast note in _process().
-	var co_tank: PlayerTank = tank
 	co_tank.net_apply(tank_t, turret_y, gun_e, ammo, rkts, loaded, engine)
 	Game.hp = hp
 	Game.hp_changed.emit(hp)
