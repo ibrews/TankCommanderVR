@@ -142,7 +142,9 @@ class Creeper:
 		c.player = pl
 		parent.add_child(c)
 		var a := Game.rng.randf() * TAU
-		var s := t.spawn
+		# around where the player actually is: a boat starts at the nearest water,
+		# which could put it right beside a creeper placed around the spawn point
+		var s := Vector2(pl.global_position.x, pl.global_position.z) if pl != null else t.spawn
 		var p := Vector2(s.x + cos(a) * 60.0, s.y + sin(a) * 60.0)
 		c.global_position = Vector3(p.x, t.height(p.x, p.y) + 0.1, p.y)
 

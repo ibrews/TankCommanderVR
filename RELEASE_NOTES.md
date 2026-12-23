@@ -1,3 +1,18 @@
+# Tank Commander VR v0.8.0
+
+## Sturdier, clearer, more rewarding
+- **The washed-out look is gone.** A fog setting was veiling everything, cockpit and hands included.
+- **Fight feedback:** kill popups and streak bonuses, a marker pointing at incoming fire, repair and
+  ammo crates from wrecks, and your best score kept for every battlefield.
+- **Menus:** bigger readable text (headings were being painted over), a pause board that fits inside
+  the cockpit with Quit to hangar, and the hangar remembers your last mission.
+- **Multiplayer:** an online guest now joins the host's mission instead of starting solo, a guest is
+  no longer stranded when the host leaves, vehicle fire is visible to your opponent, and Versus is
+  first to 5 with a result board and an automatic rematch.
+- **Solo fixes:** Volcano no longer destroys your tank at spawn; Endless no longer hops maps forever;
+  swapping vehicles no longer freezes the enemy; getting out, falling, lava and arena edges behave
+  on foot; the jeep's steering wheel is a wheel again.
+
 # Tank Commander VR v0.7.0
 
 ## A new app, a new key — and everything since v0.6.29

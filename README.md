@@ -6,9 +6,6 @@
 install on Quest 2/3/Pro, no adb required (alpha channel, auto-approve invite link).
 *New app as of v0.7.0 — the original alpha (v0.6.29) is frozen and can't be updated; the new build uses package `com.agilelens.tankcommandervr`, so uninstall the old one first. Details in [RELEASE_NOTES.md](RELEASE_NOTES.md).*
 
-The v0.6.30 source/APK changes below passed XRSim checks. Its alpha upload is
-pending recovery of the original signing key; see [the audit](docs/audit-2026-10-11.md).
-
 *Made for Ani* 🧡
 
 A VR tank game for Meta Quest 3, built with [Godot 4](https://godotengine.org/)
@@ -70,6 +67,15 @@ automatically, and connection news (room taken, reconnecting, host left) shows
 briefly in the headset. New players get voice coaching and cockpit hints — veterans
 can switch **HELP: OFF** in the menu and the tank computer stops repeating
 itself.
+
+## Fighting
+
+- Kills pop their points where they happen; chain them for double, triple and rampage bonuses.
+- A red marker at the edge of your view points at whatever just hit you.
+- Wrecks can leave **repair** or **ammo** crates (solo). Drive over them.
+- Your best score and wave are kept for every battlefield and shown on the menu.
+- The pause board sits inside the cockpit, with **Quit to hangar**, and says whether START will
+  resume, swap your vehicle or begin a new mission.
 
 ## Play
 
@@ -160,6 +166,20 @@ time=1        ; 0 day, 1 golden hour, 2 night
 demo=true
 delay=6.0
 ```
+
+## Testing without a headset
+
+```
+python tools/run_checks.py --godot <godot_console.exe> --out <folder for logs>
+```
+
+runs every headless check with isolated user data: cockpit controls, gameplay flow, menus and
+spawns, a seeded solo soak across every vehicle and battlefield, and two-process co-op/versus
+scenarios against a local stand-in for the relay. `--only ui,net` picks a subset.
+
+For real OpenXR input and the headset's own view, launch `scenes/xr_audit.tscn` under Meta XR
+Simulator with [xrsim](https://github.com/ibrews/xrsim), then `tools/xrsim_audit.mjs` (input
+acceptance) or `tools/xr_tour.mjs` (captures every vehicle and battlefield).
 
 ## Development
 

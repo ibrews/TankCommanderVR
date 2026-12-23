@@ -1321,6 +1321,7 @@ func exit_vehicle() -> void:
 	var dismount_pos: Vector3 = terrain.clamp_to_arena(
 		v.global_position - v.global_transform.basis.x.normalized() * side)
 	dismount_pos.y = terrain.height(dismount_pos.x, dismount_pos.z) + 0.1
+	dismount_pos = _clear_spot(dismount_pos)
 	var dismount := Transform3D(v.global_transform.basis.orthonormalized(), dismount_pos)
 	if rig.on_foot_body == null or not is_instance_valid(rig.on_foot_body):
 		rig.call("set_on_foot_body", OnFootBody.new(terrain, projectiles, fx))
@@ -1334,6 +1335,29 @@ func exit_vehicle() -> void:
 	rig.hand_r.pulse(0.35, 0.12)
 
 # Nothing the player was holding may stay latched on the vehicle they just left.
+# Stepping or parachuting into a wall leaves the walking body shoved away from
+# the player's head (or under the map), so take the nearest open ground.
+func _clear_spot(pos: Vector3) -> Vector3:
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.5
+	capsule.height = 1.5
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = capsule
+	query.collision_mask = 1    # static world
+	var space := get_world_3d().direct_space_state
+	for ring in 9:
+		for i in (1 if ring == 0 else 8):
+			var p := pos
+			if ring > 0:
+				var a := TAU * float(i) / 8.0
+				p = terrain.clamp_to_arena(pos + Vector3(cos(a), 0, sin(a)) * float(ring) * 1.2)
+				p.y = terrain.height(p.x, p.z) + 0.1
+			# the capsule starts above the ground so slopes do not count as walls
+			query.transform = Transform3D(Basis(), p + Vector3(0, 1.3, 0))
+			if space.intersect_shape(query, 1).is_empty():
+				return p
+	return pos
+
 func _release_controls(v: Node3D) -> void:
 	if v.has_method("release_controls"):
 		v.call("release_controls")
@@ -1398,6 +1422,7 @@ func _land_parachute(chute: PlayerParachute) -> void:
 	var landed := terrain.clamp_to_arena(chute.global_position)
 	if landed != chute.global_position:
 		landed.y = terrain.height(landed.x, landed.z) + 0.1
+	landed = _clear_spot(landed)
 	var dismount := Transform3D(chute.global_transform.basis.orthonormalized(), landed)
 	if rig.on_foot_body == null or not is_instance_valid(rig.on_foot_body):
 		rig.call("set_on_foot_body", OnFootBody.new(terrain, projectiles, fx))

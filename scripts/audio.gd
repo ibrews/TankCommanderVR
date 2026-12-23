@@ -83,6 +83,10 @@ var _tour_next := 0.0
 var _vo_load_queue: Array = []
 
 func _ready() -> void:
+	for i in UI_POOL_SIZE:
+		var ui := AudioStreamPlayer.new()
+		add_child(ui)
+		_ui_pool.append(ui)
 	for n in NAMES:
 		var s: AudioStream = load("res://assets/audio/%s.wav" % n)
 		if s == null:
@@ -171,15 +175,20 @@ func play_at(name: String, pos: Vector3, vol_db := 0.0, pitch := 1.0, max_dist :
 	p.max_distance = max_dist
 	p.play()
 
+# A fixed set of players: a burst of kills or button hovers must not create a
+# node per sound (a cost on Quest, and they piled up).
+const UI_POOL_SIZE := 8
+var _ui_pool: Array[AudioStreamPlayer] = []
+var _ui_i := 0
+
 func play_ui(name: String, vol_db := 0.0) -> void:
 	if not streams.has(name):
 		return
-	var p := AudioStreamPlayer.new()
+	var p := _ui_pool[_ui_i]
+	_ui_i = (_ui_i + 1) % UI_POOL_SIZE
 	p.stream = streams[name]
 	p.volume_db = vol_db
-	add_child(p)
 	p.play()
-	p.finished.connect(p.queue_free)
 
 func make_loop_player(name: String, parent: Node3D, vol_db := 0.0, unit := 6.0) -> AudioStreamPlayer3D:
 	var p := AudioStreamPlayer3D.new()

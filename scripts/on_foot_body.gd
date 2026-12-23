@@ -111,6 +111,10 @@ func _physics_process(delta: float) -> void:
 		var carried := velocity
 		_move_to(Vector3(flat.x, y, flat.y), global_basis)
 		velocity = Vector3(0, carried.y, 0)
+	# never leave the player under the map, however they got there
+	var ground := terrain.height(global_position.x, global_position.z)
+	if global_position.y < ground - 1.5:
+		_move_to(Vector3(global_position.x, ground + 0.1, global_position.z), global_basis)
 
 # Called once by xr_rig.gd after the two XRToolsMovementDirect nodes exist,
 # so drink_energy() has something to multiply.
