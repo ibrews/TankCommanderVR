@@ -50,6 +50,7 @@ var rig: XRRig
 var trap := Trap.new()
 var trackers := {}
 var head_tracker: XRPositionalTracker
+var _split_sweeps := 0   # consecutive sweeps with the walking body away from the head
 var _head_basis := Basis()
 
 # A headset re-reports its pose before every physics step; the rig resets the
@@ -362,7 +363,10 @@ func _check() -> void:
 		if not (crew as OnFootBody).enabled:
 			_violate("state", "on foot with a disabled body")
 		var apart := rig.camera.global_position - crew.global_position
-		if Vector2(apart.x, apart.z).length() > 2.0:
+		# XR Tools takes a few frames to re-centre after a knock or a wall;
+		# only a split that lasts a second is a fault
+		_split_sweeps = _split_sweeps + 1 if Vector2(apart.x, apart.z).length() > 2.0 else 0
+		if _split_sweeps == 12:
 			_violate("state", "walking body is %.0fm away from the player's head (body %s head %s origin %s)" % [
 				Vector2(apart.x, apart.z).length(), crew.global_position, rig.camera.global_position, rig.global_position])
 		if rig.tank != null:
