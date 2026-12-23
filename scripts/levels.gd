@@ -243,6 +243,13 @@ const ORDER := ["outdoor", "city", "town", "mudpit", "castle", "gym", "beach", "
 static var cardboard := false   # set at level build; enemies check it
 static var army_green := false  # baby room: little green army men
 
+# Battlefields the endless tour may pick: the tour only advances by clearing
+# waves, so a level without waves (moon) ends it, and debug is a test map.
+static func tour_levels() -> Array:
+	return ORDER.filter(func(id: String) -> bool:
+		var c: Dictionary = CONFIGS[id]
+		return not c.get("no_waves", false) and not c.get("debug_kitchen_sink", false))
+
 static func get_config(id: String) -> Dictionary:
 	return CONFIGS.get(id, CONFIGS["outdoor"])
 

@@ -9,6 +9,7 @@ var fx: FxPool
 var player: CharacterBody3D   # PlayerTank or PlayerPlane
 
 var wave := 0
+var _waves_here := 0   # waves spawned on THIS battlefield; endless moves on after 3
 var _between := 4.0
 var _running := true
 
@@ -36,6 +37,7 @@ func _on_restart() -> void:
 	for c in get_children():
 		c.queue_free()
 	wave = 0
+	_waves_here = 0
 	_between = 5.0
 	_running = Game.mode != Game.Mode.VERSUS
 
@@ -103,7 +105,9 @@ func _ring_pos(r_min: float, r_max: float, want_water := false) -> Vector3:
 	return pos
 
 func _spawn_wave() -> void:
-	if Game.endless and wave > 0 and wave % 3 == 0:
+	# Counted per battlefield: the wave number travels with the player, so
+	# `wave % 3` fired again on arrival and hopped maps forever.
+	if Game.endless and _waves_here >= 3:
 		# 3 waves cleared on this battlefield — tour moves somewhere new
 		_running = false
 		Game.add_score(400)
@@ -114,6 +118,7 @@ func _spawn_wave() -> void:
 			return
 		_running = true   # no main found (harness edge) — keep fighting here
 	wave += 1
+	_waves_here += 1
 	Game.set_wave(wave)
 	if wave > 1:
 		Game.add_score(250)

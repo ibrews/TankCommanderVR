@@ -1009,7 +1009,20 @@ func _s_pause_cases() -> void:
 		await _secs(0.5)
 	if Game.level_id == first:
 		_violate("endless", "never travelled after clearing waves")
-	await _secs(1.0)
+	else:
+		# arriving with wave 3 banked must not count as this map's three waves
+		await _secs(1.0)
+		var second := Game.level_id
+		var score := Game.score
+		var wave := Game.wave
+		await _calm_waves()
+		if Game.level_id != second or Game.score > score + 250 or Game.wave > wave + 1:
+			_violate("endless", "hopped again without clearing anything (%s->%s score %d->%d wave %d->%d)" % [
+				second, Game.level_id, score, Game.score, wave, Game.wave])
+	for id in Levels.tour_levels():
+		var cfg: Dictionary = Levels.get_config(id)
+		if cfg.get("no_waves", false) or cfg.get("debug_kitchen_sink", false):
+			_violate("endless", "tour can pick %s, which has no waves" % id)
 	await _to_menu()
 	_ctx = "scripted endless travel on foot"
 	await _start("tank", "outdoor", 1, "", 0, true)
@@ -1019,6 +1032,12 @@ func _s_pause_cases() -> void:
 	await _secs(2.0)
 	await _to_menu()
 	_check_menu_growth()
+
+# let the spawner run for 25 s without killing anything, damage-free
+func _calm_waves() -> void:
+	for i in 25:
+		Game.hp = Game.MAX_HP
+		await _secs(1.0)
 
 # full throttle at the edge of the world
 func _s_arena() -> void:

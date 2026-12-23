@@ -882,7 +882,8 @@ func _on_start_requested(mode: int, level_id: String, diff: int, mutator := "") 
 	Game.mode = mode
 	Game.endless = level_id == "endless"
 	if Game.endless:
-		level_id = Levels.ORDER[Game.rng.randi() % Levels.ORDER.size()]
+		var tour := Levels.tour_levels()
+		level_id = tour[Game.rng.randi() % tour.size()]
 		if mode == Game.Mode.COOP or mode == Game.Mode.VERSUS:
 			Game.endless = false   # multiplayer shares one concrete level
 	Game.level_id = level_id
@@ -946,7 +947,7 @@ func _on_net_status(txt: String) -> void:
 # endless mode: after a few cleared waves, pack up and fight somewhere new.
 # Score/hp/wave ride along via Game.travel_carry (consumed in Game.restart).
 func endless_travel() -> void:
-	var choices := Levels.ORDER.filter(func(id: String) -> bool: return id != Game.level_id)
+	var choices := Levels.tour_levels().filter(func(id: String) -> bool: return id != Game.level_id)
 	Game.level_id = choices[Game.rng.randi() % choices.size()]
 	Game.time_of_day = Game.rng.randi() % 3
 	Game.travel_carry = {"score": Game.score, "hp": Game.hp, "wave": Game.wave}
