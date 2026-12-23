@@ -322,6 +322,12 @@ async def coop_play(ctx, h, g):
     await g.wait(lambda s: s["peer_name"] == hs["name"], 8, "guest knows host name")
     await h.wait(lambda s: s["crew_avatar"], 8, "host shows the guest's crew avatar")
     await g.wait(lambda s: s["crew_avatar"], 8, "guest shows the host's crew avatar")
+    # ...but not while its head is where the player's own eyes are
+    await g.wait(lambda s: not s["crew_shown"], 4, "host's head is out of the guest's eyes")
+    await h.wait(lambda s: not s["crew_shown"], 4, "guest's head is out of the host's eyes")
+    await g.ev('main.rig.camera.set("position", Vector3(0, 0, 3))')
+    await g.wait(lambda s: s["crew_shown"], 4, "crew mate is visible from a step away")
+    await g.ev('main.rig.camera.set("position", Vector3(0, 0, 0))')
 
     # the driver powers the tank (the turret is dead without the battery)
     await g.wait(lambda s: "BATTERY" in s["hint"], 5, "gunner is told to ask for power")

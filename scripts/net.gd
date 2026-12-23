@@ -547,6 +547,7 @@ func _process(delta: float) -> void:
 			print("[net] no LAN host; falling back to relay room '%s'" % RELAY_ROOM)
 			_start_relay()
 	_match_tick(delta)
+	_unblock_view()
 	if client and Game.mode == Game.Mode.COOP and Game.state == Game.GState.PLAYING and has_player():
 		_send_battery()
 	# relay pump: reconnect countdown + poll + snapshots handled below
@@ -1630,6 +1631,8 @@ func _spawn_name_billboard(target: Node3D, id: int, offset := Vector3(0, 1.9, 0)
 	l.modulate = Game.team_tint(_team_for(id)) if Game.team_mode else AvatarCosmetics.tint_for(id)
 	l.position = offset
 	l.visible = Game.peer_name != ""
+	# co-op hangs it over the tank you sit in: never draw it that close
+	l.visibility_range_begin = 3.5
 	target.add_child(l)
 	_name_billboards[target] = l
 
@@ -1699,6 +1702,22 @@ func _apply_crew_avatar(head_rel: Transform3D, hand_l_rel: Transform3D, hand_r_r
 	_ensure_crew_avatar()
 	if _crew_avatar:
 		_crew_avatar.set_net_target(head_rel, hand_l_rel, hand_r_rel, move_flags)
+
+# Both co-op seats are the same spot in the tank, so the other player's head and
+# visor sat on your own eyes and blacked out the view. Hide them while they
+# overlap (lean apart, or step outside, and they are back).
+func _unblock_view() -> void:
+	if not is_instance_valid(_crew_avatar):
+		return
+	var m = get_tree().get_first_node_in_group("main")
+	var head: Node3D = _crew_avatar.get_node_or_null("Head")
+	if m == null or head == null or not is_instance_valid(m.rig) or m.rig.get("camera") == null:
+		return
+	var apart: float = head.global_position.distance_to(m.rig.camera.global_position)
+	if apart < 0.5:
+		_crew_avatar.visible = false
+	elif apart > 0.65:
+		_crew_avatar.visible = true
 
 # ================================================================ replicas
 class RemoteVehicle:

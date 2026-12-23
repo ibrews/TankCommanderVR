@@ -121,6 +121,7 @@ func _state() -> Dictionary:
 		"replicas": NetManager.replicas._nodes.size() if _live(NetManager.replicas) else -1,
 		"remote": NetManager.remote_vehicle.type if _live(NetManager.remote_vehicle) else -1,
 		"crew_avatar": _live(NetManager._crew_avatar),
+		"crew_shown": _live(NetManager._crew_avatar) and NetManager._crew_avatar.visible,
 		"match_over": Game.match_over, "break_left": Game.match_break_left,
 		"winner": Game.match_summary.get("winner", ""),
 		"red": Game.team_score[Game.Team.RED], "blue": Game.team_score[Game.Team.BLUE],
