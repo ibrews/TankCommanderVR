@@ -59,6 +59,12 @@ var player_mode: int = PlayerMode.SEATED  # SEATED = in a vehicle cockpit, ON_FO
 var paused := false  # mid-mission pause (menu button) — world/level stays alive, unlike GState.MENU
 # What the player last launched, so the hangar offers it again (persisted).
 var last_setup: Dictionary = {}
+# Best solo score and wave per battlefield (persisted). Keyed by level id, or
+# "endless". run_key is the battlefield the current score belongs to; it is set
+# after the mission resets, so a finishing score is filed under the right one.
+var records: Dictionary = {}
+var run_key := ""
+var new_record := ""           # key of the record just beaten, for the menu
 
 signal camera_mode_changed(third: bool)
 signal pause_changed(is_paused: bool)
@@ -224,6 +230,7 @@ func _ready() -> void:
 		sprint_stick = cf.get_value("prefs", "sprint_stick", true)
 		display_name = cf.get_value("prefs", "display_name", "")
 		last_setup = cf.get_value("prefs", "last_setup", {})
+		records = cf.get_value("prefs", "records", {})
 
 func save_prefs() -> void:
 	var cf := ConfigFile.new()
@@ -232,6 +239,7 @@ func save_prefs() -> void:
 	cf.set_value("prefs", "sprint_stick", sprint_stick)
 	cf.set_value("prefs", "display_name", display_name)
 	cf.set_value("prefs", "last_setup", last_setup)
+	cf.set_value("prefs", "records", records)
 	cf.save("user://prefs.cfg")
 
 func remember_setup() -> void:
@@ -268,6 +276,7 @@ func damage_player(amount: float) -> void:
 	if hp <= 0.0:
 		hp = 0.0
 		alive = false
+		submit_record()
 		game_over.emit()
 
 func add_score(points: int) -> void:
@@ -278,7 +287,21 @@ func set_wave(w: int) -> void:
 	wave = w
 	wave_changed.emit(w)
 
+# Returns true when the current score beats the stored best.
+func submit_record() -> bool:
+	if mode != Mode.SOLO or run_key == "" or run_key == "debug" or score <= 0:
+		return false
+	var best: Dictionary = records.get(run_key, {"score": 0, "wave": 0})
+	var beat: bool = score > int(best.score)
+	if beat or wave > int(best.wave):
+		records[run_key] = {"score": maxi(score, int(best.score)), "wave": maxi(wave, int(best.wave))}
+		if beat:
+			new_record = run_key
+		save_prefs()
+	return beat
+
 func restart() -> void:
+	submit_record()
 	hp = MAX_HP
 	score = 0
 	wave = 0

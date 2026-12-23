@@ -656,6 +656,8 @@ func to_menu() -> void:
 	# Defensive: quitting to the hangar from a paused mission must not leave
 	# the hangar itself frozen — toggle_pause()/set_paused() both no-op once
 	# Game.state flips below, so clear these directly instead.
+	Game.submit_record()
+	Game.run_key = ""
 	Game.paused = false
 	get_tree().paused = false
 	_free_pause_lobby()
@@ -945,6 +947,7 @@ func start_game() -> void:
 	if rig is XRRig:
 		rig.reset_unlocks()
 	Game.restart()
+	Game.run_key = "endless" if Game.endless else Game.level_id
 	Game.state = Game.GState.PLAYING
 	EventLog.log_event("level_start", {"mode": Game.mode, "level": Game.level_id,
 		"vehicle": Game.vehicle, "diff": Game.difficulty, "mutator": Game.mutator})

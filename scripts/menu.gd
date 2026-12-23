@@ -55,6 +55,7 @@ const AUTO_MARKER_PATH := "user://logs/.last_auto_uploaded"
 var _http: HTTPRequest = null
 var _auto_http: HTTPRequest = null
 var _upload_btn: Dictionary = {}
+var _record_label: Label3D = null
 
 const HOWTO := [
 	"",  # page 0 unused
@@ -193,6 +194,7 @@ func _show_main() -> void:
 		var col := i % 7
 		_button("level:" + id, Levels.CONFIGS[id]["title"],
 			Vector2(-0.954 + col * 0.318, 0.26 - row * 0.135), Vector2(0.305, 0.12), 14)
+	_record_label = _text("", Vector2(0.45, 0.35), 17, ACCENT)
 	_text("DIFFICULTY", Vector2(-0.94, 0.035), 17, HEADING)
 	for i in 3:
 		_button("diff:%d" % i, ["EASY", "MEDIUM", "HARD"][i], Vector2(-0.80 + i * 0.42, -0.05), Vector2(0.38, 0.12), 19)
@@ -300,6 +302,18 @@ func _refresh_selection() -> void:
 			sel = id == "mut:" + sel_mut
 		b.mat.albedo_color = BTN_SEL if sel else (BTN_HOVER if b == _hovered else BTN_COL)
 	_refresh_start_label()
+	_refresh_record()
+
+func _refresh_record() -> void:
+	if _record_label == null or not is_instance_valid(_record_label) or page != 0:
+		return
+	var key := "endless" if sel_endless else sel_level
+	var best: Dictionary = Game.records.get(key, {})
+	if best.is_empty():
+		_record_label.text = ""
+		return
+	_record_label.text = "%s %d  ·  WAVE %d" % [
+		"NEW BEST!" if Game.new_record == key else "BEST", int(best.score), int(best.wave)]
 
 func _mode_index(m: int) -> int:
 	return [Game.Mode.SOLO, Game.Mode.COOP, Game.Mode.VERSUS, Game.Mode.PLANE].find(m)

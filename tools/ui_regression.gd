@@ -29,6 +29,7 @@ func _ready() -> void:
 	await _check_pause_board()
 	await _check_death_then_pause()
 	await _check_setup_restored()
+	await _check_records()
 	await _check_spawns()
 	print("[ui] %d failure(s)" % _failures)
 	get_tree().paused = false
@@ -152,6 +153,31 @@ func _check_setup_restored() -> void:
 		saved = cf.get_value("prefs", "last_setup", {})
 	_check("last setup is saved to disk", saved.get("level") == "city", str(saved))
 
+
+# Best scores belong to the battlefield they were earned on and survive restarts.
+func _check_records() -> void:
+	Game.records = {}
+	await _start("town", "tank")
+	Game.add_score(700)
+	main.to_menu()
+	await _wait(0.3)
+	_check("leaving a mission records its score", Game.records.get("town", {}).get("score") == 700,
+		str(Game.records))
+	await _start("beach", "tank")
+	_check("...and the next battlefield does not inherit it", not Game.records.has("beach"), str(Game.records))
+	Game.add_score(300)
+	main.player.take_damage(999999.0, main.player.global_position)
+	await _wait(0.5)
+	_check("dying records the score", Game.records.get("beach", {}).get("score") == 300, str(Game.records))
+	main.to_menu()
+	await _wait(0.3)
+	main.menu.sel_level = "beach"
+	main.menu._refresh_selection()
+	_check("the menu shows the best for the picked battlefield",
+		main.menu._record_label.text.begins_with("NEW BEST! 300"), main.menu._record_label.text)
+	var cf := ConfigFile.new()
+	cf.load("user://prefs.cfg")
+	_check("records are saved to disk", cf.get_value("prefs", "records", {}).has("town"))
 
 # Starting a battlefield must not kill you: volcano once spawned the tank in lava.
 func _check_spawns() -> void:
