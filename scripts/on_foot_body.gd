@@ -58,14 +58,36 @@ func _ready() -> void:
 	# gravity while the game is supposedly frozen.
 	process_mode = Node.PROCESS_MODE_PAUSABLE
 
-func _respawn() -> void:
-	global_position = Vector3(terrain.spawn.x, terrain.height(terrain.spawn.x, terrain.spawn.y) + 0.1, terrain.spawn.y)
+# XR Tools re-centres this body under the head every physics frame and moves the
+# origin by its own motion only, so writing global_position is silently undone.
+# teleport() carries the origin (and the player's view) along.
+func _move_to(pos: Vector3, facing: Basis) -> void:
+	teleport(Transform3D(facing, pos))
 	velocity = Vector3.ZERO
+
+func _respawn() -> void:
+	if not enabled:
+		return   # seated: teleporting would drag the rig out of the cockpit
+	_move_to(Vector3(terrain.spawn.x, terrain.height(terrain.spawn.x, terrain.spawn.y) + 0.1, terrain.spawn.y), Basis())
+
+# The body is top-level and stays where it was parked. Bring it to the rig when
+# the player steps out again, or it sweeps across the map to catch up.
+func set_enabled(new_value) -> void:
+	if new_value and not enabled and is_inside_tree():
+		global_position = (get_parent() as Node3D).global_position
+		velocity = Vector3.ZERO
+	super.set_enabled(new_value)
 
 # arena-radius safety clamp + energy-drink boost timeout, layered on top of
 # the addon's own physics solve (called first via super).
 func _physics_process(delta: float) -> void:
+	# The addon calibrates body height from the first head pose it sees. A camera
+	# still at the origin would leave the body under the floor for good.
+	if enabled and player_calibrate_height and camera_node.transform.origin.length() < 0.01:
+		return
 	super._physics_process(delta)
+	if not enabled:
+		return
 	rocket_cool -= delta
 	if _boost_end_t > 0.0:
 		_boost_end_t -= delta
@@ -85,8 +107,10 @@ func _physics_process(delta: float) -> void:
 	var flat := Vector2(global_position.x, global_position.z)
 	if flat.length() > terrain.arena_radius:
 		flat = flat.normalized() * terrain.arena_radius
-		global_position.x = flat.x
-		global_position.z = flat.y
+		var y := maxf(global_position.y, terrain.height(flat.x, flat.y) + 0.05)
+		var carried := velocity
+		_move_to(Vector3(flat.x, y, flat.y), global_basis)
+		velocity = Vector3(0, carried.y, 0)
 
 # Called once by xr_rig.gd after the two XRToolsMovementDirect nodes exist,
 # so drink_energy() has something to multiply.
@@ -141,7 +165,8 @@ func fire_bazooka() -> void:
 	_rumble(0.6, 0.1)
 
 func take_damage(amount: float, at: Vector3) -> void:
-	if not Game.alive:
+	# parked while seated, but still in the "player" group for splash damage
+	if not enabled or not Game.alive:
 		return
 	Game.damage_player(amount * 1.5)   # squishy on foot, same as the old Runner
 	Sfx.play_at("hit", at, -4.0)

@@ -360,6 +360,9 @@ func _check() -> void:
 			return
 		if not (crew as OnFootBody).enabled:
 			_violate("state", "on foot with a disabled body")
+		var apart := rig.camera.global_position - crew.global_position
+		if Vector2(apart.x, apart.z).length() > 2.0:
+			_violate("state", "walking body is %.0fm away from the player's head" % Vector2(apart.x, apart.z).length())
 		if rig.tank != null:
 			_violate("state", "on foot but rig still bound to a vehicle")
 	else:
@@ -855,6 +858,7 @@ func _scripted() -> void:
 	await _s_preview()
 	await _s_ambience()
 	await _s_boss()
+	await _s_foot_hazards()
 
 # Standing still right after spawn must not hurt, on any level, in any vehicle.
 func _s_spawns() -> void:
@@ -1097,6 +1101,27 @@ func _s_preview() -> void:
 			if not c.is_queued_for_deletion() and (c as Node3D).position.length() > 0.6:
 				_violate("preview", "%s preview drifted %.1fm off the turntable" % [
 					MainMenu.VEHICLES[main_inst.menu.sel_vehicle][0], (c as Node3D).position.length()])
+	await _to_menu()
+
+# lava and the fall net act on the walking player, not on the vehicle left behind
+func _s_foot_hazards() -> void:
+	_ctx = "scripted on-foot hazards"
+	await _start("tank", "volcano")
+	await _calm()
+	main_inst.request_exit_vehicle()
+	await _secs(1.0)
+	var t: Terrain = main_inst.terrain
+	_teleport_body(Vector3(0, t.height(0, 80) + 0.3, 80))
+	var hp := Game.hp
+	await _secs(2.0)
+	if Game.hp > hp - 1.0 and Game.alive:
+		_violate("foot", "standing in lava on foot costs nothing (hp %.0f)" % Game.hp)
+	Game.hp = Game.MAX_HP
+	_teleport_body(Vector3(0, -80, 40))
+	await _secs(1.5)
+	var body: OnFootBody = rig.on_foot_body
+	if body and body.global_position.y < -20.0:
+		_violate("foot", "fell out of the world on foot and was not recovered")
 	await _to_menu()
 
 # reset must not delete the Baby Room boss, dead or alive

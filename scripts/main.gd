@@ -1543,7 +1543,10 @@ const FALL_KILL_Y := -60.0
 var _fall_recover_cool := 0.0
 
 func _current_ground_entity() -> Node3D:
-	var veh: Node3D = plane if plane else (player if player else null)
+	# what the player is in right now: the walking body, not a parked vehicle
+	if Game.player_mode == Game.PlayerMode.ON_FOOT and rig is XRRig and is_instance_valid(rig.on_foot_body):
+		return rig.on_foot_body
+	var veh: Node3D = current_vehicle if is_instance_valid(current_vehicle) else null
 	if veh == null:
 		for n in get_tree().get_nodes_in_group("player"):
 			veh = n
@@ -1556,7 +1559,11 @@ func _recover_from_fall(veh: Node3D) -> void:
 	_fall_recover_cool = 1.5
 	EventLog.log_event("fall_recover", {"level": Game.level_id, "player_mode": Game.player_mode})
 	var spawn_h := terrain.height(terrain.spawn.x, terrain.spawn.y)
-	veh.global_position = Vector3(terrain.spawn.x, spawn_h + 1.2, terrain.spawn.y)
+	var safe := Vector3(terrain.spawn.x, spawn_h + 1.2, terrain.spawn.y)
+	if veh is OnFootBody:
+		veh.teleport(Transform3D(Basis(), safe))   # a position write would be undone
+	else:
+		veh.global_position = safe
 	if veh is CharacterBody3D:
 		(veh as CharacterBody3D).velocity = Vector3.ZERO
 	Sfx.play_at("thud", veh.global_position, 0.0, 0.85)
