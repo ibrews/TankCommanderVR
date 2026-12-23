@@ -669,8 +669,7 @@ func _relay_recv(bytes: PackedByteArray) -> void:
 			if jid != _relay_id:
 				_relay_roster[jid] = env.get("color", "")
 		"leave":
-			_relay_roster.erase(str(env.get("id", "")))
-			if hosting and _relay_roster.is_empty():
+			if _relay_roster.erase(str(env.get("id", ""))) and hosting and _relay_roster.is_empty():
 				# keep this socket parked in the room and listen on Wi-Fi again
 				_drop_guest()
 				_relay_want_open = false
