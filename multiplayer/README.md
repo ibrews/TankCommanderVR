@@ -42,6 +42,28 @@ Client → server:
 - `{type:'analytics', report:{playSeconds, crashed, errors:[...]}}` — server
   aggregates, no broadcast.
 
+## How the game uses the relay
+
+- A host listens on the LAN (ENet + UDP beacon) and, after 4 s with no guest,
+  also parks a socket in the room. The first guest to arrive takes the seat.
+- A guest sends `hello` (name, vehicle; `echo:false`) on every `welcome`. The
+  host treats `hello`, not `join`, as "a guest is here".
+- The host answers with `hello` and `evt/s_session` (mode, level, difficulty,
+  mutator); a guest loads nothing until it has that.
+- A host that finds someone waiting alone in the room sends `host_claim`. A
+  player who only pressed JOIN then leaves and joins that host instead.
+- Close code 4001 means the room is full. Godot drops unread packets on close,
+  so the `full` message itself usually never arrives.
+
+## Testing
+
+`tools/net_check.py` runs two real game processes against a local stub of this
+worker (nothing reaches the live relay or log store):
+
+```bash
+python tools/net_check.py --godot <godot_console.exe> --out <data-volume dir> --jobs 3
+```
+
 ## Logs
 
 - Upload (from the game / a headset):
