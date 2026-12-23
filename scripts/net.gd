@@ -109,6 +109,9 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
 	multiplayer.connection_failed.connect(func(): _lan_join_failed.call_deferred())
 	multiplayer.server_disconnected.connect(func(): _end_lan_session.call_deferred(_peer))
+	# also once: connecting in setup_versus() errored on every later round
+	Game.game_over.connect(_on_versus_death)
+	Game.game_restarted.connect(_on_game_restarted)
 
 func _on_connected_to_server() -> void:
 	if not client:
@@ -151,15 +154,17 @@ func _end_session(reason: String) -> void:
 func _send_hello() -> void:
 	if Game.display_name == "":
 		Game.display_name = Game.default_name()
+	# what start_game() will actually put us in (versus has no heli/biplane/runner)
+	var ride := Game.vehicle if Game.vehicle in ["tank", "jeep", "boat", "plane"] else "tank"
 	# v_hello.rpc() only dispatches over the ENet transport (it needs
 	# multiplayer.multiplayer_peer set); the relay has no such peer, so route
 	# through the same generic typed-message channel _relay_recv()'s "hello"
 	# case unpacks back into a direct v_hello(...) call.
 	if _transport == Transport.RELAY:
 		_relay_send({"type": "hello", "name": Game.display_name, "team": Game.my_team,
-			"tmode": Game.team_mode, "vehicle": Game.vehicle})
-	else:
-		v_hello.rpc(Game.display_name, Game.my_team, Game.team_mode, Game.vehicle)
+			"tmode": Game.team_mode, "vehicle": ride})
+	elif _peer_up:
+		v_hello.rpc(Game.display_name, Game.my_team, Game.team_mode, ride)
 
 func my_id() -> int:
 	return AvatarCosmetics.PlayerId.HOST if hosting else AvatarCosmetics.PlayerId.CLIENT
@@ -237,6 +242,8 @@ func leave() -> void:
 	Game.round_active = false
 	Game.peer_name = ""
 	Game.peer_vehicle = ""
+	Game.team_mode = false
+	Game.my_team = Game.Team.NONE
 	_name_billboards.clear()
 
 # A host is reachable two ways at once: it listens and beacons on the local
@@ -804,8 +811,7 @@ func _relay_apply_evt(env: Dictionary) -> void:
 				projectiles.fire(int(env["kind"]), _un_v3(env["pos"]), _un_v3(env["vel"]), [], true)
 		"v_i_died": v_i_died()
 		"v_shot":
-			if projectiles:
-				projectiles.fire(int(env["kind"]), _un_v3(env["pos"]), _un_v3(env["vel"]), [], true, true)
+			v_shot(int(env["kind"]), _un_v3(env["pos"]), _un_v3(env["vel"]))
 		"v_damage": v_damage(float(env.get("amount", 0.0)))
 		"s_round":
 			s_round(float(env.get("left", 0.0)), bool(env.get("active", false)),
@@ -1025,14 +1031,11 @@ func setup_versus(world: Node3D, t: Terrain, p: Projectiles, f: FxPool, my_tank:
 	projectiles = p
 	fx = f
 	_versus_world = world
-	# spawn placement: host south, client north
-	var s := t.spawn
-	if client:
-		my_tank.global_position = Vector3(-s.x, 0, -s.y)
-		my_tank.set("yaw", 0.0)   # dynamic: not every vehicle has a `yaw` var (plane orients via basis directly)
-	my_tank.global_position.y = t.height(my_tank.global_position.x, my_tank.global_position.z) + 0.04
+	_place_versus_spawn(my_tank)
 	Sfx.vo("robot_versus_2", 3, 20.0)  # "Round begin. Fight!"
-	Game.game_over.connect(_on_versus_death)
+	if client:
+		Game.my_kills = 0
+		Game.their_kills = 0
 	# host arms the shared round clock; the client mirrors it via s_round()
 	if hosting:
 		Game.start_round(Game.round_len)
@@ -1041,6 +1044,57 @@ func setup_versus(world: Node3D, t: Terrain, p: Projectiles, f: FxPool, my_tank:
 	# v_hello/_ensure_remote_vehicle) -- each peer can pick a DIFFERENT vehicle
 	# in versus, so there's nothing correct to build synchronously here.
 	_ensure_remote_vehicle()
+	_send_hello()   # our vehicle may have changed with this level
+
+# Both sides build the same level, so the guest takes the mirrored spawn.
+func _place_versus_spawn(v: Node3D) -> void:
+	var s := terrain.spawn
+	if v is PlayerPlane:
+		# already airborne from _respawn(): mirror it, never drag it to the ground
+		if client:
+			var p := v.global_position
+			v.global_transform = Transform3D(Basis(Vector3.UP, PI) * v.global_transform.basis,
+				Vector3(-p.x, p.y, -p.z))
+		return
+	if v is PlayerBoat:
+		if not client:
+			return       # _respawn() already put it in the water
+		for r in [0.0, 20.0, 40.0, 70.0, 110.0, 160.0, 210.0]:
+			for i in 16:
+				var c: Vector2 = -s + Vector2.from_angle(TAU * i / 16.0) * r
+				if terrain.height(c.x, c.y) < -1.6:
+					v.global_position = Vector3(c.x, PlayerBoat.WATERLINE - 0.1, c.y)
+					v.set("yaw", 0.0)
+					return
+		# no water on this level: beach it at the mirrored spawn, like the host
+	if client:
+		v.global_position = Vector3(-s.x, 0, -s.y)
+		v.set("yaw", 0.0)   # dynamic: not every vehicle has a `yaw` var
+	v.global_position.y = terrain.height(v.global_position.x, v.global_position.z) + 0.04
+
+# In a node tree that is not about to be freed (a queued parent does not mark
+# its children).
+static func _live(n) -> bool:
+	if not is_instance_valid(n):
+		return false
+	var node: Node = n
+	while node:
+		if node.is_queued_for_deletion():
+			return false
+		node = node.get_parent()
+	return true
+
+func _on_game_restarted() -> void:
+	if Game.mode == Game.Mode.VERSUS and active() and _live(tank):
+		_after_versus_respawn.call_deferred()
+
+# After the vehicle's own respawn and EnemyManager's restart, which wipes the
+# "enemies" group -- opponent replica included (it vanished for good after your
+# first death).
+func _after_versus_respawn() -> void:
+	if _live(tank):
+		_place_versus_spawn(tank)   # both respawned at the same point
+	_ensure_remote_vehicle()
 
 # Builds the opponent's replica once both (a) setup_versus() has run (so we
 # have `terrain`/`_versus_world`) and (b) their v_hello has told us their
@@ -1048,16 +1102,20 @@ func setup_versus(world: Node3D, t: Terrain, p: Projectiles, f: FxPool, my_tank:
 # builds it. A brief pop-in before the opponent appears is the acceptable
 # cost (same idiom as _ensure_crew_avatar()'s lazy co-op build).
 func _ensure_remote_vehicle() -> void:
-	if remote_vehicle != null or Game.mode != Game.Mode.VERSUS or not (hosting or client):
+	if Game.mode != Game.Mode.VERSUS or not active() or Game.peer_vehicle == "":
 		return
-	if _versus_world == null or terrain == null:
+	if not _live(_versus_world) or terrain == null:
 		return
 	var vtype: int
 	match Game.peer_vehicle:
 		"jeep": vtype = RemoteVehicle.VehicleType.JEEP
 		"boat": vtype = RemoteVehicle.VehicleType.BOAT
 		"plane", "biplane": vtype = RemoteVehicle.VehicleType.PLANE
-		_: vtype = RemoteVehicle.VehicleType.TANK   # default/safety: also covers "tank" and an empty pre-handshake value
+		_: vtype = RemoteVehicle.VehicleType.TANK   # default/safety
+	if _live(remote_vehicle):
+		if remote_vehicle.type == vtype:
+			return
+		remote_vehicle.queue_free()
 	remote_vehicle = RemoteVehicle.new(vtype)
 	_versus_world.add_child(remote_vehicle)
 	var s := terrain.spawn
@@ -1068,17 +1126,19 @@ func _ensure_remote_vehicle() -> void:
 func _on_versus_death() -> void:
 	if Game.mode != Game.Mode.VERSUS or not active():
 		return
-	if _transport == Transport.RELAY:
-		_relay_send({"type": "evt", "e": "v_i_died", "echo": false})
-	else:
-		v_i_died.rpc()
-	Game.their_kills += 1
-	# team mode: my death is a point for the OTHER team (the killer's)
-	if Game.team_mode:
-		Game.add_team_score(_other_team(Game.my_team), 1)
-	Game.kills_changed.emit()
+	if has_player():   # dying while waiting for an opponent scores nothing
+		if _transport == Transport.RELAY:
+			_relay_send({"type": "evt", "e": "v_i_died", "echo": false})
+		else:
+			v_i_died.rpc()
+		Game.their_kills += 1
+		# team mode: my death is a point for the OTHER team (the killer's)
+		if Game.team_mode:
+			Game.add_team_score(_other_team(Game.my_team), 1)
+		Game.kills_changed.emit()
 	get_tree().create_timer(4.0).timeout.connect(func():
-		if Game.state == Game.GState.PLAYING:
+		if Game.state == Game.GState.PLAYING and Game.mode == Game.Mode.VERSUS \
+				and active() and not Game.alive:
 			Game.restart())
 
 @rpc("any_peer", "reliable")
@@ -1089,22 +1149,24 @@ func v_i_died() -> void:
 		Game.add_team_score(Game.my_team, 1)
 	Game.kills_changed.emit()
 	Sfx.vo("vo_kill", 2, 5.0)
-	if fx and remote_vehicle:
+	if fx and _live(remote_vehicle):
 		fx.explosion(remote_vehicle.global_position + Vector3(0, 1.5, 0), true, tank.global_position if tank else Vector3.ZERO)
 
 @rpc("any_peer", "unreliable_ordered")
 func s_versus_state(t: Transform3D, aim_yaw: float, aim_pitch: float, head_rel := Transform3D(),
 		hand_l_rel := Transform3D(), hand_r_rel := Transform3D(), move_flags := 0) -> void:
-	if remote_vehicle:
+	if _live(remote_vehicle):
 		remote_vehicle.net_target(t, aim_yaw, aim_pitch, head_rel, hand_l_rel, hand_r_rel, move_flags)
 
 @rpc("any_peer", "reliable")
 func v_shot(kind: int, pos: Vector3, vel: Vector3) -> void:
 	if projectiles:
-		projectiles.fire(kind, pos, vel, [], true, true)  # visual only
+		# visual only; from_player=false so it collides with us, not with the
+		# shooter's replica (where it starts, and used to burst at once)
+		projectiles.fire(kind, pos, vel, [], false, true)
 
 func versus_shot(kind: int, pos: Vector3, vel: Vector3) -> void:
-	if not (active() and Game.mode == Game.Mode.VERSUS):
+	if not (has_player() and Game.mode == Game.Mode.VERSUS):
 		return
 	if _transport == Transport.RELAY:
 		_relay_send({"type": "evt", "e": "v_shot", "kind": kind, "pos": _v3(pos), "vel": _v3(vel), "echo": false})
@@ -1113,6 +1175,8 @@ func versus_shot(kind: int, pos: Vector3, vel: Vector3) -> void:
 
 # Symmetric pvp damage sent to the victim (from RemoteVehicle.take_damage).
 func send_damage(amount: float) -> void:
+	if not has_player():
+		return
 	if _transport == Transport.RELAY:
 		_relay_send({"type": "evt", "e": "v_damage", "amount": amount, "echo": false})
 	else:
@@ -1175,6 +1239,11 @@ func _broadcast_round_end(red: int, blue: int) -> void:
 # Client mirror of the authoritative round state. Never ticks down here.
 @rpc("authority", "unreliable_ordered")
 func s_round(left: float, active: bool, team_mode: bool, red: int, blue: int) -> void:
+	if left > Game.round_left + 2.0:
+		# the host started a fresh round: our own tally starts over too
+		Game.my_kills = 0
+		Game.their_kills = 0
+		Game.kills_changed.emit()
 	Game.round_left = left
 	Game.round_active = active
 	Game.team_mode = team_mode
@@ -1213,7 +1282,8 @@ func host_change_session(mode: int, level_id: String, diff: int, mutator: String
 			s_session.rpc(mode, level_id, diff, mutator)
 
 func host_add_bots(count: int) -> void:
-	if not hosting:
+	# versus replicates no AI: bots would be enemies only the host can see
+	if not hosting or Game.mode != Game.Mode.COOP:
 		return
 	_apply_add_bots(count)
 	if has_player():
@@ -1256,6 +1326,10 @@ func s_team_mode(on: bool) -> void:
 # start_game() (same path menu.gd's board uses), so nothing here re-implements
 # level construction. Difficulty/mutator apply live; mode/level rebuild.
 func _apply_session_change(mode: int, level_id: String, diff: int, mutator: String) -> void:
+	# a pause board open across the change showed the old mission, and its START
+	# then left the session
+	Game.set_paused(false)
+	Game.endless = false
 	Game.mode = mode
 	Game.level_id = level_id
 	Game.difficulty = diff
@@ -1313,10 +1387,12 @@ func s_seats(host_drives: bool) -> void:
 func v_hello(pname: String, _team: int, tmode: bool, p_vehicle := "tank") -> void:
 	Game.peer_name = pname
 	Game.peer_vehicle = p_vehicle
-	Game.team_mode = tmode
-	# assign fixed teams once team mode is on: host RED, client BLUE
-	if tmode:
-		Game.my_team = Game.Team.RED if hosting else Game.Team.BLUE
+	# team mode is the host's setting: a joining guest (tmode=false) used to
+	# switch it off
+	if client:
+		Game.team_mode = tmode
+		if tmode:   # fixed teams: host RED, client BLUE
+			Game.my_team = Game.Team.BLUE
 	_refresh_name_billboards()
 	Game.round_state_changed.emit()
 	# versus: now that we know the peer's vehicle, build (or rebuild, if they
