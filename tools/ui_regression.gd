@@ -30,6 +30,7 @@ func _ready() -> void:
 	await _check_death_then_pause()
 	await _check_setup_restored()
 	await _check_records()
+	await _check_feedback()
 	await _check_spawns()
 	print("[ui] %d failure(s)" % _failures)
 	get_tree().paused = false
@@ -178,6 +179,51 @@ func _check_records() -> void:
 	var cf := ConfigFile.new()
 	cf.load("user://prefs.cfg")
 	_check("records are saved to disk", cf.get_value("prefs", "records", {}).has("town"))
+
+# Kill popups and streaks, the incoming-fire marker, and supply crates.
+func _check_feedback() -> void:
+	await _start("outdoor", "tank")
+	var fx_node: HitFeedback = null
+	for c in main.world.get_children():
+		if c is HitFeedback:
+			fx_node = c
+	_check("a mission has hit feedback", fx_node != null)
+	if fx_node == null:
+		return
+	var tank: PlayerTank = main.player
+	var ahead: Vector3 = tank.global_position + Vector3(0, 0, -30)
+	var before: int = Game.score
+	Game.add_score(25, ahead)
+	Game.add_score(25, ahead)
+	_check("a quick second kill pays a streak bonus", Game.score - before == 50 + HitFeedback.STREAK_BONUS,
+		"+%d" % (Game.score - before))
+	var texts := fx_node._popups.filter(func(l): return l.visible).map(func(l): return l.text)
+	_check("kills pop up where they happened", texts.any(func(t): return "DOUBLE KILL" in t), str(texts))
+	var cam: Camera3D = main.rig.camera
+	for side: float in [1.0, -1.0]:
+		Game.report_hit(cam.global_position + cam.global_basis.x * 20.0 * side)
+		var local: Vector3 = cam.to_local(fx_node._marker.global_position)
+		_check("the fire marker points %s" % ("right" if side > 0 else "left"),
+			fx_node._marker.visible and local.x * side > 0.1, str(local))
+	Game.report_hit(cam.global_position + cam.global_basis.z * 20.0)
+	_check("fire from behind shows at the bottom", cam.to_local(fx_node._marker.global_position).y < -0.1)
+	Game.hp = 40.0
+	fx_node.drop_crate(tank.global_position, SupplyCrate.Kind.REPAIR)
+	await _wait(0.3)
+	_check("driving onto a repair crate repairs", Game.hp >= 75.0, "hp=%.0f" % Game.hp)
+	tank.ammo = 5
+	tank.rockets_left = 1
+	fx_node.drop_crate(tank.global_position, SupplyCrate.Kind.AMMO)
+	await _wait(0.3)
+	_check("an ammo crate restocks shells and rockets", tank.ammo == 17 and tank.rockets_left == 5,
+		"ammo=%d rockets=%d" % [tank.ammo, tank.rockets_left])
+	var far: SupplyCrate = fx_node.drop_crate(tank.global_position + Vector3(40, 0, 0), SupplyCrate.Kind.REPAIR)
+	await _wait(0.3)
+	_check("a distant crate waits", is_instance_valid(far))
+	main.to_menu()
+	await _wait(0.3)
+	_check("crates and popups leave with the mission",
+		get_tree().get_nodes_in_group("supply_crates").is_empty() and not is_instance_valid(fx_node))
 
 # Starting a battlefield must not kill you: volcano once spawned the tank in lava.
 func _check_spawns() -> void:

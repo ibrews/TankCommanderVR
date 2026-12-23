@@ -146,6 +146,6 @@ func take_damage(amount: float, at: Vector3) -> void:
 			fxp.smoke_column(global_position + Vector3(0, 2, 0), 6.0)
 		Sfx.play_at("crash", global_position, -2.0, 0.7)
 		Sfx.play_at("bubbles_loop", global_position, -4.0)
-		Game.add_score(150)
+		Game.add_score(150, global_position)
 		Sfx.vo("vo_sunk" if Game.rng.randf() < 0.6 else "vo_kill", 1, 12.0)
 		_sink_t = 0.0

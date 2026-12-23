@@ -379,6 +379,7 @@ func release_controls() -> void:
 func take_damage(amount: float, at: Vector3) -> void:
 	if not Game.alive or _crashed or not _crewed():
 		return
+	Game.report_hit(at)
 	Game.damage_player(amount)
 	Sfx.play_at("hit", at, 0.0)
 	_rumble(0.7, 0.15)

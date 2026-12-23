@@ -120,7 +120,7 @@ class Jeep:
 			var fxp: FxPool = get_tree().get_first_node_in_group("fx")
 			if fxp:
 				fxp.explosion(global_position + Vector3(0, 1, 0), false, player.global_position)
-			Game.add_score(50)
+			Game.add_score(50, global_position)
 			var vo_ok := Game.rng.randf() < 0.4
 			if vo_ok:
 				Sfx.vo("vo_kill", 1, 10.0)
@@ -247,7 +247,7 @@ class Gunner:
 			_dead = true
 			remove_from_group("enemies")
 			collision_layer = 0
-			Game.add_score(25)
+			Game.add_score(25, global_position)
 			Sfx.play_at("hit", at, -12.0, 0.8)
 			var tw := create_tween()
 			tw.tween_property(self, "rotation:x", PI / 2 * (1 if Game.rng.randf() > 0.5 else -1), 0.4).set_ease(Tween.EASE_IN)
@@ -342,7 +342,7 @@ class Mortar:
 			_dead = true
 			remove_from_group("enemies")
 			collision_layer = 0
-			Game.add_score(75)
+			Game.add_score(75, global_position)
 			var fxp: FxPool = get_tree().get_first_node_in_group("fx")
 			if fxp:
 				fxp.explosion(global_position + Vector3(0, 0.8, 0), true, player.global_position)

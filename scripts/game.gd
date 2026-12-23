@@ -6,6 +6,8 @@ signal hp_changed(hp: float)
 signal score_changed(score: int)
 signal wave_changed(wave: int)
 signal game_over
+signal scored(points: int, at: Vector3)   # a kill or penalty with a place on the map
+signal player_hit(from: Vector3)          # where incoming damage came from
 signal game_restarted
 signal kills_changed  # versus scoreboard
 signal round_state_changed  # round timer/team-mode HUD refresh
@@ -279,9 +281,15 @@ func damage_player(amount: float) -> void:
 		submit_record()
 		game_over.emit()
 
-func add_score(points: int) -> void:
+func add_score(points: int, at: Vector3 = Vector3.INF) -> void:
 	score += points
 	score_changed.emit(score)
+	if at.is_finite():
+		scored.emit(points, at)
+
+func report_hit(from: Vector3) -> void:
+	if alive and state == GState.PLAYING:
+		player_hit.emit(from)
 
 func set_wave(w: int) -> void:
 	wave = w

@@ -168,6 +168,7 @@ func take_damage(amount: float, at: Vector3) -> void:
 	# parked while seated, but still in the "player" group for splash damage
 	if not enabled or not Game.alive:
 		return
+	Game.report_hit(at)
 	Game.damage_player(amount * 1.5)   # squishy on foot, same as the old Runner
 	Sfx.play_at("hit", at, -4.0)
 	_rumble(0.8, 0.15)

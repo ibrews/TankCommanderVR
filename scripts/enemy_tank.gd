@@ -232,7 +232,7 @@ func _die() -> void:
 	collision_layer = 0
 	fx.explosion(global_position + Vector3(0, 1.5, 0), true, player.global_position)
 	fx.smoke_column(global_position + Vector3(0, 1.8, 0), 20.0)
-	Game.add_score(100)
+	Game.add_score(100, global_position)
 	# turret pop
 	turret.top_level = true
 	_turret_vel = Vector3(Game.rng.randf_range(-2, 2), Game.rng.randf_range(9, 13), Game.rng.randf_range(-2, 2))

@@ -192,7 +192,7 @@ func take_damage(amount: float, at: Vector3) -> void:
 		remove_from_group("planes")
 		collision_layer = 0
 		fx.explosion(global_position, false, player.global_position)
-		Game.add_score(150)
+		Game.add_score(150, global_position)
 		engine_p.pitch_scale = 1.5
 
 func _spiral(delta: float) -> void:

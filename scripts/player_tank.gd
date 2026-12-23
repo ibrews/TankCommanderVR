@@ -1044,6 +1044,7 @@ func take_damage(amount: float, at: Vector3) -> void:
 		return
 	if not Game.alive or puppet:
 		return
+	Game.report_hit(at)
 	Game.damage_player(amount)
 	Sfx.play_at("hit", at, 2.0)
 	fx.muzzle_flash(turret.to_global(Vector3(-0.28, 0.1, 0.0)), 0.35)  # interior spark flash

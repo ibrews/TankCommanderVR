@@ -120,7 +120,7 @@ class CabbageMan:
 		hop.tween_property(self, "position:y", position.y + 0.35, 0.18)
 		hop.tween_property(self, "position:y", position.y, 0.18)
 		get_tree().create_timer(2.2).timeout.connect(func(): Sfx.vo("vo_cabbage", 1, 120.0))
-		Game.add_score(-50)  # shame.
+		Game.add_score(-50, global_position)  # shame.
 
 
 # ============================================================ Green critter
@@ -392,7 +392,7 @@ class GiantBaby:
 			fx.dust(global_position + Vector3(0, 2, 0), 6.0)
 			fx.shockwave(global_position, 3.0)
 		Sfx.play_at("thud", global_position, 10.0, 0.4, 600.0)
-		Game.add_score(300)
+		Game.add_score(300, global_position)
 		# topple and go still — same "one big fall" beat as the tank's
 		# turret pop, scaled to a giant: tips onto its back over ~1s, then
 		# a ground-shake thud when it lands

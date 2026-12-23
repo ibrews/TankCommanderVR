@@ -1116,6 +1116,7 @@ func start_game() -> void:
 		bub.volume_db = -14.0
 		bub.autoplay = true
 		world.add_child(bub)
+	world.add_child(HitFeedback.new(self))
 	Sfx.music_game()
 	_apply_ui_visibility(Game.ui_visible)   # a new cockpit must honor a hidden HUD
 	var serial := _mission_serial

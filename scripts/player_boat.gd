@@ -234,6 +234,7 @@ func take_damage(amount: float, at: Vector3) -> void:
 	# on foot in solo nobody is aboard: hits on the parked hull are not the player's
 	if Game.mode == Game.Mode.SOLO and Game.player_mode == Game.PlayerMode.ON_FOOT:
 		return
+	Game.report_hit(at)
 	Game.damage_player(amount)
 	Sfx.play_at("hit", at, -4.0)
 	if _rumble_cb.is_valid():
