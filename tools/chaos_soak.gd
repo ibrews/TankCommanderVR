@@ -546,7 +546,8 @@ func _a_aim() -> void:
 func _a_fire() -> void:
 	_hand_rest()
 	for i in rng.randi_range(1, 4):
-		match rng.randi() % 4:
+		match rng.randi() % 5:
+			4: await _tap("right_hand", "ax_button", 0.1)   # quick A: radio
 			0: await _tap("right_hand", "grip_click")
 			1: await _tap("right_hand", "ax_button", 0.6)
 			2: await _tap("right_hand", "by_button", 0.2)
@@ -863,6 +864,7 @@ func _scripted() -> void:
 	await _s_foot_hazards()
 	await _s_lights()
 	await _s_overhead()
+	await _s_radio()
 
 # Standing still right after spawn must not hurt, on any level, in any vehicle.
 func _s_spawns() -> void:
@@ -965,6 +967,11 @@ func _s_eject() -> void:
 		if not _on_foot():
 			_violate("eject", "%s: never landed" % combo[0])
 			continue
+		# a chute can legitimately put you down in lava; only the aircraft is on trial
+		var pad: Vector2 = main_inst.terrain.spawn
+		_teleport_body(Vector3(pad.x, main_inst.terrain.height(pad.x, pad.y) + 0.2, pad.y))
+		Game.hp = Game.MAX_HP
+		await _secs(0.5)
 		var hp := Game.hp
 		await _secs(30.0)
 		if Game.hp < hp - 0.5:
@@ -1115,7 +1122,15 @@ func _s_foot_hazards() -> void:
 	main_inst.request_exit_vehicle()
 	await _secs(1.0)
 	var t: Terrain = main_inst.terrain
-	_teleport_body(Vector3(0, t.height(0, 80) + 0.3, 80))
+	var pit := Vector3.ZERO
+	for i in 400:
+		var a := i * 0.37
+		var p := Vector3(cos(a), 0, sin(a)) * (20.0 + i * 0.2)
+		if t.height(p.x, p.z) < float(Levels.current["lava_y"]) - 1.0:
+			pit = p
+			break
+	pit.y = t.height(pit.x, pit.z) + 0.3
+	_teleport_body(pit)
 	var hp := Game.hp
 	await _secs(2.0)
 	if Game.hp > hp - 1.0 and Game.alive:
@@ -1137,6 +1152,20 @@ func _s_lights() -> void:
 	await _secs(0.3)
 	await _start("tank", "outdoor", 1, "", 2)
 	await _to_menu()
+
+# the radio speaker lives in a cockpit; the station outlives it
+func _s_radio() -> void:
+	_ctx = "scripted radio without a tank cockpit"
+	await _start("tank", "outdoor")
+	Sfx.set_radio_station(0)
+	await _tap("right_hand", "ax_button")     # A tap: next station (DAD FM)
+	await _start("jeep", "outdoor")
+	await _secs(3.0)
+	for i in Sfx.STATIONS.size():
+		await _tap("right_hand", "ax_button")
+		await _secs(0.6)
+	await _to_menu()
+	Sfx.set_radio_station(0)
 
 # things on the ground must not reach an aircraft far overhead
 func _s_overhead() -> void:
@@ -1205,7 +1234,7 @@ func _s_ambience() -> void:
 	var before := [sun.light_energy, env.ambient_light_energy, env.fog_depth_end, env.fog_light_color, env.fog_sky_affect]
 	var w: Weather = get_tree().get_first_node_in_group("weather")
 	w.force_fog(1.0)
-	await _secs(23.0)
+	await _until_clear(w)
 	_compare_ambience("fog bank", before)
 	w = get_tree().get_first_node_in_group("weather")
 	w.force_storm(1.0, 6.0)
@@ -1215,7 +1244,7 @@ func _s_ambience() -> void:
 	await _secs(0.05)
 	if sun.light_energy < lit + 1.0:
 		_violate("weather", "lightning flash is overwritten on the next frame")
-	await _secs(17.0)
+	await _until_clear(w)
 	_compare_ambience("storm", before)
 	w.force_fog(30.0)
 	await _secs(11.0)
@@ -1228,6 +1257,13 @@ func _s_ambience() -> void:
 	if not is_equal_approx(main_inst.env.tonemap_exposure, 1.0):
 		_violate("weather", "hit flash exposure stuck at %.2f after leaving" % main_inst.env.tonemap_exposure)
 	_check_menu_growth()
+
+func _until_clear(w: Weather) -> void:
+	for i in 60:
+		await _secs(1.0)
+		if not is_instance_valid(w) or w.state == Weather.SkyState.CLEAR:
+			return
+	_violate("weather", "sky never cleared")
 
 func _compare_ambience(what: String, before: Array) -> void:
 	var env: Environment = main_inst.env
