@@ -267,6 +267,10 @@ func _check_log_switch() -> void:
 	cf.load("user://prefs.cfg")
 	_check("switching it off is shown and saved", not Game.auto_logs and label.call() == "AUTO-SEND LOGS: OFF"
 		and cf.get_value("prefs", "auto_logs", true) == false, label.call())
+	cf.load("user://prefs.cfg")
+	var id: String = cf.get_value("prefs", "install_id", "")
+	_check("logs are tagged with a random install id, not the hardware's", id == Game.install_id and id.length() == 16
+		and id != OS.get_unique_id(), id)
 	DirAccess.make_dir_recursive_absolute(MainMenu.LOGS_DIR)
 	var write := func(file: String) -> void:
 		var f := FileAccess.open(MainMenu.LOGS_DIR.path_join(file), FileAccess.WRITE)

@@ -62,6 +62,10 @@ var smooth_turn := false   # false = SNAP turn (default, matches the game's prio
 var sprint_stick := true   # stick-forward-past-threshold sprint, layered alongside arm-swing sprint
 # Send the previous session's game log to us on the next launch (menu switch).
 var auto_logs := true
+# Random id made up by this install, so several logs from one headset can be told
+# apart. Never a hardware id (Meta's data policy forbids those); reinstalling
+# changes it.
+var install_id := ""
 var player_mode: int = PlayerMode.SEATED  # SEATED = in a vehicle cockpit, ON_FOOT = walking around
 var paused := false  # mid-mission pause (menu button) — world/level stays alive, unlike GState.MENU
 # What the player last launched, so the hangar offers it again (persisted).
@@ -253,6 +257,10 @@ func _ready() -> void:
 		smooth_turn = cf.get_value("prefs", "smooth_turn", false)
 		sprint_stick = cf.get_value("prefs", "sprint_stick", true)
 		auto_logs = cf.get_value("prefs", "auto_logs", true)
+		install_id = cf.get_value("prefs", "install_id", "")
+	if install_id == "":
+		install_id = Crypto.new().generate_random_bytes(8).hex_encode()
+		save_prefs()
 		display_name = cf.get_value("prefs", "display_name", "")
 		last_setup = cf.get_value("prefs", "last_setup", {})
 		records = cf.get_value("prefs", "records", {})
@@ -263,6 +271,7 @@ func save_prefs() -> void:
 	cf.set_value("prefs", "smooth_turn", smooth_turn)
 	cf.set_value("prefs", "sprint_stick", sprint_stick)
 	cf.set_value("prefs", "auto_logs", auto_logs)
+	cf.set_value("prefs", "install_id", install_id)
 	cf.set_value("prefs", "display_name", display_name)
 	cf.set_value("prefs", "last_setup", last_setup)
 	cf.set_value("prefs", "records", records)

@@ -1,3 +1,8 @@
+# Tank Commander VR v0.8.3
+
+- Game logs are now tagged with a random number made up by your install, no longer with the headset's
+  hardware id. Reinstalling the game changes it.
+
 # Tank Commander VR v0.8.2
 
 ## The baby is the bad guy

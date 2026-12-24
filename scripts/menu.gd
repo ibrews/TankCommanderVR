@@ -367,10 +367,7 @@ func _set_upload_label(txt: String) -> void:
 		_upload_btn["label"].text = txt
 
 func _post_log(http: HTTPRequest, body: String, kind: String) -> Error:
-	var dev := OS.get_unique_id()
-	if dev.is_empty():
-		dev = OS.get_model_name()
-	var url := "%s?device=%s&kind=%s" % [_log_url(), dev.uri_encode(), kind]
+	var url := "%s?device=%s&kind=%s" % [_log_url(), Game.install_id, kind]
 	return http.request(url, ["Content-Type: text/plain"], HTTPClient.METHOD_POST, body)
 
 # Crash-safety net for "we kept crashing"/"I kept getting disconnected"
