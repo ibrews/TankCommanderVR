@@ -856,7 +856,7 @@ func _calm() -> void:
 		for c in em.get_children():
 			c.queue_free()
 	for c in main_inst.world.get_children():
-		if c is Npc.Creeper or c is Npc.GiantBaby:
+		if c is Npc.Puffer or c is Npc.GiantBaby:
 			c.queue_free()
 	for c in main_inst.world.find_children("LavaEruptions", "", true, false):
 		c.process_mode = Node.PROCESS_MODE_DISABLED

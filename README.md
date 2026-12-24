@@ -40,8 +40,8 @@ More in [docs/EVOLUTION.md](docs/EVOLUTION.md).
 ## Modes
 
 **Solo** waves on 10+ battlefields (outdoor, city, town, mudpit, castle,
-gymnasium, beach, island, volcano — flowing lava, lethal eruptions, killable
-baby-room boss) plus a **DEBUG: KITCHEN SINK** level with one of every enemy
+gymnasium, beach, island, volcano — flowing lava, lethal eruptions, a giant baby
+villain that hunts you in the baby room) plus a **DEBUG: KITCHEN SINK** level with one of every enemy
 type at close range for fast smoke-testing, with easy/medium/hard, seven
 vehicles (tank, jeep, boat, plane, biplane, helicopter, runner), fog/rain/
 storm weather, day / golden hour / night-ops stealth, and silly mutators
@@ -230,6 +230,7 @@ metadata, run `python tools/agent_skills.py --sync` to refresh the Claude entrie
 4. Run `python tools/agent_skills.py --check` to verify the shared skill pack.
 5. Start the tank using its battery, fuel cover/switch, and starter; grip the
    tillers to drive, fire using the held turret stick, then pull the red reload lever.
+6. Start the BABY ROOM and let the giant baby come to you, then dodge it while it turns and laughs.
 
 ## Store assets
 
@@ -243,7 +244,8 @@ ImageMagick if screenshots change — see git history for the exact commands.
 
 ## Privacy
 
-The game uploads diagnostic logs (on the UPLOAD LOG button and automatically) and shares a nickname, head and hand
+The game uploads diagnostic logs (on the UPLOAD LOG button, and automatically unless AUTO-SEND LOGS is off on the
+main menu) and shares a nickname, head and hand
 positions and actions with the other player. The public policy is
 [agilelens.github.io/tank-commander-privacy](https://agilelens.github.io/tank-commander-privacy/); the store listing links to it.
 Change it (in [AgileLens/tank-commander-privacy](https://github.com/AgileLens/tank-commander-privacy)) in the same release as any

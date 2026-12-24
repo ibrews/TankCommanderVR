@@ -1,6 +1,8 @@
 char_baby_1
 char_baby_2
 char_baby_3
+char_baby_4
+char_baby_5
 char_cabbage_1
 char_cabbage_2
 char_cabbage_3

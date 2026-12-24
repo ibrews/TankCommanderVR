@@ -39,6 +39,8 @@ func _ready() -> void:
 	await _check_abandoned_plane()
 	await _check_crash_restart()
 	await _check_wave_flow()
+	await _check_boss()
+	await _check_puffer()
 	print("[fight] %d failure(s)" % _failures)
 	get_tree().quit(1 if _failures else 0)
 
@@ -415,3 +417,77 @@ func _check_wave_flow() -> void:
 	await _wait(0.5)
 	_check("...without paying again", Game.score - after_kill == EnemyManager.WAVE_BONUS + EnemyManager.UNTOUCHED_BONUS)
 	_check("the pointer goes away", not feedback._tags[0].visible and not feedback._arrows[0].visible)
+
+
+# ---------------------------------------------------------------- the villain
+func _check_boss() -> void:
+	var em := await _start("babyroom", "tank")
+	em._running = false
+	var boss := get_tree().get_first_node_in_group("level_boss") as Npc.GiantBaby
+	_check("the baby room has its boss", boss != null and boss.is_in_group("enemies"))
+	if boss == null:
+		return
+	var tank: Node3D = main.player
+	var place := func(distance: float, yaw: float) -> void:
+		boss.global_position = tank.global_position + Vector3(0, 0, -distance)
+		boss.rotation.y = yaw          # PI faces the tank (+Z), 0 faces away
+		boss._gloat = 0.0
+		boss._step_t = 0.0
+		boss._contact_cd = 0.0
+	var gap := func() -> float:
+		return Vector2(boss.global_position.x - tank.global_position.x,
+			boss.global_position.z - tank.global_position.z).length()
+	place.call(40.0, PI)
+	boss._wake = 3.0
+	await _wait(1.0)
+	_check("it glares for a moment before coming", absf(gap.call() - 40.0) < 0.5, "%.1f m" % gap.call())
+	boss._wake = 0.0
+	await _wait(2.0)
+	_check("then it comes for you", gap.call() < 36.0, "40 m -> %.1f m" % gap.call())
+	place.call(40.0, 0.0)
+	await _wait(0.5)
+	var turned := absf(angle_difference(0.0, boss.rotation.y))
+	_check("it turns slowly enough to dodge", turned > 0.2 and turned < 1.0, "%.2f rad in 0.5 s" % turned)
+	Game.hp = 100.0
+	place.call(10.0, PI)
+	await _wait(0.4)
+	_check("a stomp hurts and it stops to laugh", Game.hp < 100.0 and boss._gloat > 0.0, "hp=%.0f" % Game.hp)
+	var hp_then := Game.hp
+	var at := boss.global_position
+	await _wait(1.2)
+	_check("laughing, it neither moves nor hurts you", boss.global_position.distance_to(at) < 0.2 and Game.hp >= hp_then,
+		"hp %.0f -> %.0f" % [hp_then, Game.hp])
+	place.call(150.0, PI)
+	boss.global_position.x = 500.0
+	await _wait(0.2)
+	_check("it stays inside the room", Vector2(boss.global_position.x, boss.global_position.z).length() <= main.terrain.arena_radius,
+		str(boss.global_position))
+	place.call(60.0, PI)
+	var score := Game.score
+	boss.take_damage(99999.0, boss.global_position)
+	await _wait(1.3)
+	_check("it can be beaten", boss._dead and not boss.is_in_group("enemies") and Game.score >= score + 300
+		and absf(boss.rotation.x - PI / 2.0) < 0.05)
+	Game.restart()
+	await _wait(0.3)
+	_check("a restart stands it back up", not boss._dead and boss.is_in_group("enemies") and boss.hp == Tune.v("baby_hp")
+		and absf(boss.rotation.x) < 0.01 and boss._wake > 0.0)
+
+
+func _check_puffer() -> void:
+	await _start("outdoor", "tank")
+	var tank: Node3D = main.player
+	var p := Npc.Puffer.new()
+	p.terrain = main.terrain
+	p.player = tank
+	main.world.add_child(p)
+	p.global_position = _open_ground(tank.global_position + Vector3(0, 0, -20))
+	var from := p.global_position.distance_to(tank.global_position)
+	await _wait(1.0)
+	_check("the green critter waddles at you", p.global_position.distance_to(tank.global_position) < from - 1.5)
+	p.global_position = _open_ground(tank.global_position + Vector3(0, 0, -5))
+	await _wait(0.6)
+	_check("...swells before it pops", is_instance_valid(p) and p._body.scale.x > 1.1)
+	await _wait(1.6)
+	_check("...and pops", not is_instance_valid(p))
+

@@ -221,7 +221,9 @@ func _show_main() -> void:
 	# help/support: ship this session's log to the relay for triage
 	_button("uploadlog", "UPLOAD LOG", Vector2(-0.85, -0.70), Vector2(0.42, 0.11), 15)
 	_upload_btn = _buttons.back()
-	_text("point + trigger · hands work too: pinch = trigger, squeeze = grab", Vector2(-0.15, -0.70), 11, Color(0.55, 0.6, 0.55))
+	_button("autologs", "AUTO-SEND LOGS: ON" if Game.auto_logs else "AUTO-SEND LOGS: OFF",
+		Vector2(-0.34, -0.70), Vector2(0.54, 0.11), 14)
+	_text("point + trigger · hands work too: pinch = trigger, squeeze = grab", Vector2(-0.04, -0.775), 11, Color(0.55, 0.6, 0.55))
 	if is_pause_overlay:
 		_button("hangar", "QUIT TO HANGAR", Vector2(0.62, -0.75), Vector2(0.58, 0.11), 15)
 	else:
@@ -383,11 +385,11 @@ func _post_log(http: HTTPRequest, body: String, kind: String) -> Error:
 # once per hangar visit (not the pause overlay — that rebuilds every pause)
 # if it hasn't already been sent, tagged kind=auto so it's distinguishable
 # from a deliberate manual click in the /logs/list view.
-func _maybe_auto_upload_stale_log() -> void:
+func _maybe_auto_upload_stale_log(on_device := OS.get_name() == "Android") -> void:
 	# Devices only: desktop dev runs rotate a new log every headless test
 	# invocation, which flooded the KV sink with near-identical auto uploads
 	# (2026-07-16 audit). Fort-side logs are on local disk anyway.
-	if OS.get_name() != "Android":
+	if not on_device:
 		return
 	var dir := DirAccess.open(LOGS_DIR)
 	if dir == null:
@@ -411,6 +413,13 @@ func _maybe_auto_upload_stale_log() -> void:
 		fname = dir.get_next()
 	dir.list_dir_end()
 	if best_name == "" or best_name == last_marker:
+		return
+	if not Game.auto_logs:
+		# marked as dealt with, so switching back on never sends this one later
+		var skip := FileAccess.open(AUTO_MARKER_PATH, FileAccess.WRITE)
+		if skip:
+			skip.store_string(best_name)
+			skip.close()
 		return
 	var f := FileAccess.open(LOGS_DIR.path_join(best_name), FileAccess.READ)
 	if f == null:
@@ -513,6 +522,10 @@ func _press(id: String) -> void:
 			_show_main()
 		"uploadlog":
 			_upload_log()
+		"autologs":
+			Game.auto_logs = not Game.auto_logs
+			Game.save_prefs()
+			_show_main()
 		"vehcycle":
 			sel_vehicle = (sel_vehicle + 1) % VEHICLES.size()
 			vehicle_changed.emit(VEHICLES[sel_vehicle][0])

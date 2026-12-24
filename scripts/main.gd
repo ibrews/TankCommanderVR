@@ -1105,7 +1105,7 @@ func start_game() -> void:
 	# the supporting cast
 	Npc.CabbageMan.spawn(world, terrain, vehicle)
 	if Levels.current.get("trees", 0) >= 100:
-		Npc.Creeper.maybe_spawn(world, terrain, vehicle)
+		Npc.Puffer.maybe_spawn(world, terrain, vehicle)
 	if Levels.current.get("baby", false):
 		Npc.GiantBaby.spawn(world, terrain, vehicle)
 	if Levels.current.has("ambient_loop"):

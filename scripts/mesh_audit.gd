@@ -115,11 +115,11 @@ func _ready() -> void:
 	var cabbage := Npc.CabbageMan.spawn(self, terrain, tank)
 	_check_node_tree("Npc.CabbageMan", cabbage)
 
-	var creeper := Npc.Creeper.new()
+	var creeper := Npc.Puffer.new()
 	creeper.terrain = terrain
 	creeper.player = tank
 	add_child(creeper)
-	_check_node_tree("Npc.Creeper", creeper)
+	_check_node_tree("Npc.Puffer", creeper)
 
 	var baby := Npc.GiantBaby.spawn(self, terrain, tank)
 	_check_node_tree("Npc.GiantBaby", baby)

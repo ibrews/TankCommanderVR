@@ -884,12 +884,31 @@ func _relay_apply_evt(env: Dictionary) -> void:
 				s_session(cfg.mode, cfg.level, cfg.diff, cfg.mutator)
 		"s_add_bots":
 			s_add_bots(int(env.get("count", 0)))
+		"s_boss":
+			z_boss_state(_un_v3(env["pos"]), float(env.get("yaw", 0.0)), bool(env.get("dead", false)))
 		"s_team_mode":
 			s_team_mode(bool(env.get("on", false)))
 		"c_swap_seats":
 			c_swap_seats()
 		"s_seats":
 			s_seats(bool(env.get("hd", true)))
+
+# ---- level boss (co-op): the host's copy is the real one.
+func send_boss_state(pos: Vector3, yaw: float, dead: bool) -> void:
+	if not hosting or not has_player():
+		return
+	if _transport == Transport.RELAY:
+		_relay_send({"type": "evt", "e": "s_boss", "pos": _v3(pos), "yaw": yaw, "dead": dead, "echo": false})
+	else:
+		z_boss_state.rpc(pos, yaw, dead)
+
+# Named to sort last among the RPCs: Godot numbers them alphabetically, so any
+# earlier name would renumber the others and break mixed-version LAN games.
+@rpc("authority", "reliable")
+func z_boss_state(pos: Vector3, yaw: float, dead: bool) -> void:
+	if _awaiting_session:
+		return
+	get_tree().call_group("level_boss", "host_state", pos, yaw, dead)
 
 # ---- (de)serialization helpers: JSON only carries floats/arrays, so pack
 # Transform3D/Vector2/Vector3 into plain number arrays and back.

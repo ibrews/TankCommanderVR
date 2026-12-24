@@ -428,6 +428,57 @@ async def relay_coop(ctx):
     await coop_play(ctx, h, g)
 
 
+BOSS = 'main.get_tree().get_first_node_in_group("level_boss")'
+
+
+async def poll(ctx, game, expr, ok, timeout, what):
+    end = time.monotonic() + timeout
+    while True:
+        v = await game.ev(expr)
+        if ok(v):
+            return v
+        if time.monotonic() > end:
+            ctx.expect(False, "%s (last: %r)" % (what, v))
+            return v
+        await asyncio.sleep(0.1)
+
+
+async def coop_boss(ctx, guest_lan):
+    """Co-op has one boss: the guest sees the host's hunt, fall and come back."""
+    h, g = await pair(ctx, "coop", guest_lan=guest_lan, level="babyroom")
+    at = "[%s.global_position.x, %s.global_position.z]" % (BOSS, BOSS)
+    await h.ev(BOSS + '.set("_wake", 0.0)')
+    # somewhere the guest's own copy would never have walked to
+    await h.ev(BOSS + '.set("global_position", Vector3(-55, 0, -30))')
+    end = time.monotonic() + 8
+    gap = 999.0
+    while gap > 2.0 and time.monotonic() < end:
+        gap = dist(await h.ev(at), await g.ev(at))
+        await asyncio.sleep(0.2)
+    ctx.expect(gap <= 2.0, "guest's boss is %.1f m from the host's" % gap)
+    await g.ev(BOSS + '.take_damage(99999.0, Vector3(0, 0, 0))')
+    await asyncio.sleep(0.5)
+    ctx.expect(not await g.ev(BOSS + '._dead'), "the guest's copy fell without the host's")
+    await h.ev(BOSS + '.take_damage(99999.0, Vector3(0, 0, 0))')
+    await poll(ctx, g, BOSS + '._dead', bool, 6, "guest does not see the boss fall")
+    score = (await h.state())["score"]
+    await g.wait(lambda s: s["score"] == score, 5, "boss score mirrored once")
+    # the partner's restart handle only counts once the tank is destroyed
+    await h.ev("Game.damage_player(999.0)")
+    await g.wait(lambda s: not s["alive"], 5, "death mirrored")
+    await g.ev("Game.restart()")
+    await poll(ctx, h, BOSS + '._dead', lambda v: v is False, 6, "restart does not revive the host's boss")
+    await poll(ctx, g, BOSS + '._dead', lambda v: v is False, 6, "restart does not revive the guest's boss")
+
+
+async def lan_boss(ctx):
+    await coop_boss(ctx, True)
+
+
+async def relay_boss(ctx):
+    await coop_boss(ctx, False)
+
+
 async def versus_play(ctx, h, g, hv, gv):
     await h.wait(lambda s: s["remote"] == REMOTE_TYPE[gv], 8, "host sees a %s opponent" % gv)
     await g.wait(lambda s: s["remote"] == REMOTE_TYPE[hv], 8, "guest sees a %s opponent" % hv)
@@ -1011,6 +1062,7 @@ SCENARIOS = {
     "lan_coop": lan_coop, "relay_coop": relay_coop,
     "lan_versus": lan_versus, "relay_versus": relay_versus, "versus_plane": versus_plane,
     "lan_rejoin": lan_rejoin, "relay_rejoin": relay_rejoin, "versus_rejoin": versus_rejoin,
+    "lan_boss": lan_boss, "relay_boss": relay_boss,
     "lan_host_quits": lan_host_quits, "relay_host_quits": relay_host_quits,
     "guest_quits_and_hosts": guest_quits_and_hosts,
     "lan_late_join": lan_late_join, "join_no_host": join_no_host, "join_then_host": join_then_host,

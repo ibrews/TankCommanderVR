@@ -2,9 +2,9 @@
 character lines via ElevenLabs (cabbage merchant) + a pitched baby voice.
 Writes assets/audio/vo/manifest.txt so the game builds variant pools.
 
-Run: ELEVENLABS_API_KEY=... C:/Users/Sam/AppData/Local/Programs/Python/Python312/python.exe tools/gen_vo3.py
+Run (add --baby-only to redo just the baby): ELEVENLABS_API_KEY=... C:/Users/Sam/AppData/Local/Programs/Python/Python312/python.exe tools/gen_vo3.py
 """
-import os, subprocess, time, json, urllib.request
+import os, subprocess, sys, time, json, urllib.request
 
 import soundfile as sf
 import torch
@@ -269,6 +269,39 @@ def post(raw, out, extra_af=""):
     subprocess.run(["ffmpeg", "-y", "-i", raw, "-af", af, "-ar", "22050", "-ac", "1", out],
         check=True, capture_output=True)
 
+# ---- giant baby, the baby room's villain = Alex pitched up (funnier than any TTS)
+BABY_LINES = {
+    "char_baby_1": "Mine, mine, mine! Your tank is mine now!",
+    "char_baby_2": "I am going to squish your little tank!",
+    "char_baby_3": "Ha ha ha ha! You cannot get away from me!",
+    "char_baby_4": "Waaah! That is no fair at all!",        # defeated
+    "char_baby_5": "Nap time is over. Now it is my turn!",  # starts hunting
+}
+
+def baby(tts, ref_text):
+    """F5 often drops or adds words on short lines, so each take is transcribed
+    and the first seed that says the whole line wins."""
+    words = lambda t: "".join(c if c.isalpha() else " " for c in t.lower()).split()
+    for name, text in BABY_LINES.items():
+        out = os.path.join(OUT, name + ".wav")
+        raw = os.path.join(RAW, name + ".wav")
+        want = [w for w in words(text) if w not in ("ha", "waaah")]
+        best = (-1.0, None, "")
+        for seed in range(7, 31):
+            wav, sr, _ = tts.infer(ref_file=REF_AUDIO, ref_text=ref_text, gen_text=text, seed=seed)
+            sf.write(raw, wav, sr)
+            post(raw, out, extra_af="asetrate=%d,aresample=22050,atempo=0.9" % int(sr * 1.18))
+            heard = words(tts.transcribe(out))
+            extra = [w for w in heard if w not in words(text) and w not in ("wah", "waah", "ah", "hah")]
+            score = sum(w in heard for w in want) / len(want) - 0.2 * len(extra)
+            if score > best[0]:
+                best = (score, (wav, sr), " ".join(heard), seed)
+            if score >= 1.0:
+                break
+        sf.write(raw, *best[1])
+        post(raw, out, extra_af="asetrate=%d,aresample=22050,atempo=0.9" % int(best[1][1] * 1.18))
+        print("baby: %s seed=%d score=%.2f heard=%r" % (name, best[3], best[0], best[2]))
+
 def main():
     print(f"Generating {len(L)} Alex lines...")
     tts = F5TTS()
@@ -300,19 +333,7 @@ def main():
                 print("11L:", name)
             except Exception as e:
                 print("11L FAILED", name, e)
-    # ---- giant baby = Alex pitched way up (funnier than any TTS)
-    baby_lines = {
-        "char_baby_1": "Goo goo. Ga ga. BOOM boom!",
-        "char_baby_2": "Tiny tank! Tiny tiny tank!",
-        "char_baby_3": "Hee hee hee hee!",
-    }
-    for name, text in baby_lines.items():
-        wav, sr, _ = tts.infer(ref_file=REF_AUDIO, ref_text=ref_text, gen_text=text, seed=7)
-        raw = os.path.join(RAW, name + ".wav")
-        sf.write(raw, wav, sr)
-        post(raw, os.path.join(OUT, name + ".wav"),
-            extra_af="asetrate=22050*1.45,aresample=22050,atempo=0.8")
-        print("baby:", name)
+    baby(tts, ref_text)
     # ---- manifest of every vo file
     names = sorted(os.path.splitext(f)[0] for f in os.listdir(OUT) if f.endswith(".wav"))
     with open(os.path.join(OUT, "manifest.txt"), "w") as f:
@@ -320,4 +341,8 @@ def main():
     print(f"VO3 DONE — {len(names)} total lines in manifest")
 
 if __name__ == "__main__":
-    main()
+    if "--baby-only" in sys.argv:
+        model = F5TTS()
+        baby(model, model.transcribe(REF_AUDIO))
+    else:
+        main()

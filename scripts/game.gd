@@ -60,6 +60,8 @@ var third_person: bool:
 var smooth_turn := false   # false = SNAP turn (default, matches the game's prior no-turn-provider
                            # feel most closely — discrete steps, not a continuous sweep), true = SMOOTH
 var sprint_stick := true   # stick-forward-past-threshold sprint, layered alongside arm-swing sprint
+# Send the previous session's game log to us on the next launch (menu switch).
+var auto_logs := true
 var player_mode: int = PlayerMode.SEATED  # SEATED = in a vehicle cockpit, ON_FOOT = walking around
 var paused := false  # mid-mission pause (menu button) — world/level stays alive, unlike GState.MENU
 # What the player last launched, so the hangar offers it again (persisted).
@@ -250,6 +252,7 @@ func _ready() -> void:
 		help_on = cf.get_value("prefs", "help_on", true)
 		smooth_turn = cf.get_value("prefs", "smooth_turn", false)
 		sprint_stick = cf.get_value("prefs", "sprint_stick", true)
+		auto_logs = cf.get_value("prefs", "auto_logs", true)
 		display_name = cf.get_value("prefs", "display_name", "")
 		last_setup = cf.get_value("prefs", "last_setup", {})
 		records = cf.get_value("prefs", "records", {})
@@ -259,6 +262,7 @@ func save_prefs() -> void:
 	cf.set_value("prefs", "help_on", help_on)
 	cf.set_value("prefs", "smooth_turn", smooth_turn)
 	cf.set_value("prefs", "sprint_stick", sprint_stick)
+	cf.set_value("prefs", "auto_logs", auto_logs)
 	cf.set_value("prefs", "display_name", display_name)
 	cf.set_value("prefs", "last_setup", last_setup)
 	cf.set_value("prefs", "records", records)

@@ -1,3 +1,15 @@
+# Tank Commander VR v0.8.2
+
+## The baby is the bad guy
+- **A real villain:** the Baby Room's giant baby now has horns, glowing red eyes and a fanged grin, and it
+  comes after you. It turns slowly and stops to laugh after landing a stomp, so you can dodge it and get away.
+  It has new lines, and it takes losing badly.
+- **One boss in co-op:** both players now see the same baby hunt, fall and come back. Before, the friend who
+  joined had a separate one that never fell.
+- **New critter:** the green hissing one is now a spiky puffball that swells before it pops.
+- **Logs:** an AUTO-SEND LOGS switch on the main menu stops the last session's game log being sent by itself.
+  UPLOAD LOG still sends the current one when you press it.
+
 # Tank Commander VR v0.8.1
 
 ## Fights with a plan, and enemies that face you

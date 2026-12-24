@@ -32,6 +32,7 @@ func _ready() -> void:
 	await _check_records()
 	await _check_feedback()
 	await _check_spawns()
+	await _check_log_switch()
 	print("[ui] %d failure(s)" % _failures)
 	get_tree().paused = false
 	get_tree().quit(1 if _failures else 0)
@@ -248,3 +249,39 @@ func _check_spawns() -> void:
 		p.set_stick_drive(Vector2.ZERO)
 		# the engine is still cranking for part of this; a wedged tank barely moves
 		_check("can drive away from the %s spawn" % level, moved > 2.0, "%.1f m" % moved)
+
+
+# The switch that stops the previous session's log being sent on its own.
+func _check_log_switch() -> void:
+	main.to_menu()
+	await _wait(0.4)
+	var m: MainMenu = main.menu
+	var label := func() -> String:
+		for b in m._buttons:
+			if b.id == "autologs":
+				return b.label.text
+		return ""
+	_check("logs are sent by default, and the menu says so", Game.auto_logs and label.call() == "AUTO-SEND LOGS: ON", label.call())
+	m._press("autologs")
+	var cf := ConfigFile.new()
+	cf.load("user://prefs.cfg")
+	_check("switching it off is shown and saved", not Game.auto_logs and label.call() == "AUTO-SEND LOGS: OFF"
+		and cf.get_value("prefs", "auto_logs", true) == false, label.call())
+	DirAccess.make_dir_recursive_absolute(MainMenu.LOGS_DIR)
+	var write := func(file: String) -> void:
+		var f := FileAccess.open(MainMenu.LOGS_DIR.path_join(file), FileAccess.WRITE)
+		f.store_string("a previous session")
+		f.close()
+	write.call("godot2099-01-01.log")
+	m._auto_http = null
+	m._maybe_auto_upload_stale_log(true)
+	_check("off: nothing is sent", m._auto_http == null)
+	m._press("autologs")
+	m._maybe_auto_upload_stale_log(true)
+	_check("...and switching back on does not send the skipped one", m._auto_http == null)
+	await _wait(1.2)   # file times have one-second steps
+	write.call("godot2099-01-02.log")
+	m._maybe_auto_upload_stale_log(true)
+	_check("on: the next session's log is sent", m._auto_http != null)
+	await _wait(0.5)
+

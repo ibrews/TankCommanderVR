@@ -587,13 +587,13 @@ func _place_npc_row() -> void:
 
 	# Direct construction, not Creeper.maybe_spawn() — that wrapper is a 50%
 	# coin-flip + random position, unsuitable for a deterministic showcase.
-	var creeper := Npc.Creeper.new()
+	var creeper := Npc.Puffer.new()
 	creeper.terrain = terrain
 	creeper.player = _dummy_player
 	add_child(creeper)
 	_freeze(creeper)
 	creeper.global_position = Vector3(xs[1], terrain.height(xs[1], ROW_NPC) + 0.1, ROW_NPC)
-	_label("GREEN CREEPER\n(hostile critter)", creeper.global_position + Vector3(0, 2.3, 0), 36)
+	_label("GREEN PUFFER\n(hostile critter)", creeper.global_position + Vector3(0, 2.3, 0), 36)
 
 	var ctrl_l := ControllerVisual.new()
 	ctrl_l.is_left = true
