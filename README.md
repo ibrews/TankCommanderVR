@@ -241,6 +241,14 @@ actually renders, not stock imagery): `icon_512.png` (square store icon),
 README's header), and `screenshot_0[1-5]_*.png` (gallery). Regenerate with
 ImageMagick if screenshots change — see git history for the exact commands.
 
+## Privacy
+
+The game uploads diagnostic logs (on the UPLOAD LOG button and automatically) and shares a nickname, head and hand
+positions and actions with the other player. The public policy is
+[agilelens.github.io/tank-commander-privacy](https://agilelens.github.io/tank-commander-privacy/); the store listing links to it.
+Change it (in [AgileLens/tank-commander-privacy](https://github.com/AgileLens/tank-commander-privacy)) in the same release as any
+change to log uploads, networking or the log server.
+
 ## License
 
 MIT — see [LICENSE](LICENSE). The bundled `godot_openxr_vendors` addon keeps
